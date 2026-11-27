@@ -336,12 +336,28 @@ enum APIService {
         case voice    // written to be heard: no markdown, symbols spelled out
     }
 
-    static func chat(text: String, channel: Channel = .text) async throws -> String {
+    struct ChatTurn {
+        let text: String
+        let channel: Channel
+        let conversationID: UUID
+        let requestID: UUID
+        let proposalReceipt: String?
+
+        var body: [String: Any] {
+            var body = ["message": text, "channel": channel.rawValue,
+                        "conversation_id": conversationID.uuidString,
+                        "request_id": requestID.uuidString]
+            body["proposal_receipt"] = proposalReceipt
+            return body
+        }
+    }
+
+    static func chat(_ turn: ChatTurn) async throws -> (text: String, proposalReceipt: String?) {
         var request = try await authenticatedRequest(path: "/chat")
         request.httpMethod = "POST"
         request.timeoutInterval = chatTimeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["message": text, "channel": channel.rawValue])
+        request.httpBody = try JSONSerialization.data(withJSONObject: turn.body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try checkStatus(response, data: data)
@@ -349,7 +365,7 @@ enum APIService {
         // Server returns {"response": "..."}
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let text = json["response"] as? String {
-            return text
+            return (text, json["proposal_receipt"] as? String)
         }
         throw APIError.decodingError("Unexpected response format from /chat.")
     }
@@ -361,15 +377,15 @@ enum APIService {
         case stage(String)    // what Nova is doing while a tool runs, "Checking your calendar"
         case reset            // drop everything streamed so far and start the reply over
         case closed(String)   // a session closed during this turn, with its summary; before done
-        case done(String)     // the whole reply, exactly as the Pi saved it to history
+        case done(String, proposalReceipt: String?) // the whole reply, exactly as the Pi saved it to history
         case failure(String)  // the turn broke on the Pi. It is finished either way.
     }
 
     // The same turn as chat(text:), delivered as it is written. The Pi runs the turn to the
     // end whatever happens to this connection, so a dropped stream is a lost view of a turn
     // that still happened, never a turn that did not run.
-    static func chatStream(text: String, channel: Channel = .text) -> AsyncThrowingStream<ChatEvent, Error> {
-        eventStream(path: "/chat/stream", body: ["message": text, "channel": channel.rawValue])
+    static func chatStream(_ turn: ChatTurn) -> AsyncThrowingStream<ChatEvent, Error> {
+        eventStream(path: "/chat/stream", body: turn.body)
     }
 
     // Reads one streamed turn from any route that speaks the chat stream's events. rules is how
@@ -393,6 +409,9 @@ enum APIService {
                     let (bytes, response) = try await URLSession.shared.bytes(for: request)
                     // A refusal is a short JSON body, not a stream, so read it whole for its reason
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                        if path == "/chat/stream", http.statusCode == 404 {
+                            throw APIError.notFound
+                        }
                         var body = Data()
                         for try await byte in bytes { body.append(byte) }
                         try check(response, data: body, rules: rules)
@@ -427,7 +446,7 @@ enum APIService {
                         case "closed":
                             continuation.yield(.closed(value))
                         case "done":
-                            continuation.yield(.done(value))
+                            continuation.yield(.done(value, proposalReceipt: object["proposal_receipt"] as? String))
                             continuation.finish()
                             return
                         case "error":

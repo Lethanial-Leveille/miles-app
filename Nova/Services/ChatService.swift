@@ -29,6 +29,8 @@ final class ChatService: ObservableObject {
     private let recentContextCount = 20
     // .task restarts every time the Chat tab reappears; this keeps the context from being added twice
     private var hasLoadedRecent = false
+    private let conversationID = UUID()
+    private var proposalReceipts: [APIService.Channel: String] = [:]
 
     // Chat opens on the same conversation Nova is holding, including what was said in the room,
     // instead of a blank screen that hides context she can see
@@ -78,9 +80,12 @@ final class ChatService: ObservableObject {
         var bubble: UUID? = nil
         var sawEvent = false
         var reply: String? = nil
+        let turn = APIService.ChatTurn(text: text, channel: channel,
+                                       conversationID: conversationID, requestID: UUID(),
+                                       proposalReceipt: proposalReceipts.removeValue(forKey: channel))
 
         do {
-            for try await event in APIService.chatStream(text: text, channel: channel) {
+            for try await event in APIService.chatStream(turn) {
                 sawEvent = true
                 connection = .online
 
@@ -106,7 +111,8 @@ final class ChatService: ObservableObject {
                     bubble = nil
                     isTyping = true
 
-                case .done(let final):
+                case .done(let final, let proposalReceipt):
+                    proposalReceipts[channel] = proposalReceipt
                     // The canonical text, exactly as it went into history, including the lines
                     // the backend adds in code. An empty one is a real answer: not meant for her.
                     let trimmed = final.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,17 +129,9 @@ final class ChatService: ObservableObject {
                 }
             }
         } catch {
-            // A turn that reached the Pi finishes there whatever happens to this connection,
-            // tools and saving included, so asking again would run it twice. Only a turn that
-            // never started is safe to retry, which is also the old backend with no stream route.
-            // An expired login has already sent the app back to the login screen, and the
-            // blocking route would only be refused the same way
-            if case APIError.unauthorized = error {
-                errorMessage = error.localizedDescription
-                return nil
-            }
-            guard sawEvent else {
-                return await sendWithoutStreaming(text: text, channel: channel)
+            // Only a missing stream route can fall back on a server without request receipts.
+            if !sawEvent, case APIError.notFound = error {
+                return await sendWithoutStreaming(turn)
             }
             if error is URLError { connection = .offline }
             errorMessage = error.localizedDescription
@@ -144,10 +142,11 @@ final class ChatService: ObservableObject {
 
     // The blocking route, one request and the whole reply at the end. The fallback for a
     // stream that never started.
-    private func sendWithoutStreaming(text: String, channel: APIService.Channel) async -> String? {
+    private func sendWithoutStreaming(_ turn: APIService.ChatTurn) async -> String? {
         do {
-            let reply = try await APIService.chat(text: text, channel: channel)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let result = try await APIService.chat(turn)
+            let reply = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            proposalReceipts[turn.channel] = result.proposalReceipt
             connection = .online
             messages.append(ChatMessage(role: .nova, text: reply))
             replyCount += 1

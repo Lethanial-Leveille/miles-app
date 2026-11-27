@@ -37,6 +37,10 @@ private final class TasksFixtureProtocol: URLProtocol, @unchecked Sendable {
               request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic-login" else {
             preconditionFailure("Unexpected synthetic request")
         }
+        if url.path == "/chat/stream" {
+            sendChatFixture(url)
+            return
+        }
         if url.path == "/tasks/7/backlog" {
             precondition(request.httpBody == nil && request.httpBodyStream == nil)
         } else {
@@ -81,6 +85,33 @@ private final class TasksFixtureProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
+
+    nonisolated private func sendChatFixture(_ url: URL) {
+        let body = bodyData(for: request).flatMap {
+            (try? JSONSerialization.jsonObject(with: $0)) as? [String: String]
+        } ?? [:]
+        let receipt = "00000000-0000-4000-8000-000000000001"
+        precondition(body["conversation_id"].flatMap(UUID.init(uuidString:)) != nil)
+        precondition(body["request_id"].flatMap(UUID.init(uuidString:)) != nil)
+        precondition(body["channel"] == "text")
+        let payload: String
+        switch body["message"] {
+        case "Propose":
+            precondition(body["proposal_receipt"] == nil)
+            payload = #"{"text":"Create the synthetic event?","proposal_receipt":"\#(receipt)"}"#
+        case "Yes":
+            precondition(body["proposal_receipt"] == receipt)
+            payload = #"{"text":"Event created."}"#
+        default:
+            preconditionFailure("Unexpected chat fixture message")
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "text/event-stream"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("event: done\ndata: \(payload)\n\n".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
 }
 
 @main
@@ -106,6 +137,10 @@ struct TasksDayGuardChecks {
         precondition(URLProtocol.registerClass(TasksFixtureProtocol.self))
         defer { URLProtocol.unregisterClass(TasksFixtureProtocol.self) }
         try await checkWireContract()
+        let chat = ChatService()
+        let question = await chat.send(text: "Propose")
+        let outcome = await chat.send(text: "Yes")
+        precondition(question == "Create the synthetic event?" && outcome == "Event created.")
         await checkOldRowsAcrossBoundary()
         await checkOverlappingRefreshesAndRepeatedTaps()
         await checkNoticeSurvivesFailedRefresh()

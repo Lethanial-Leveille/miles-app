@@ -92,7 +92,7 @@ final class SessionService: ObservableObject {
                     closedSummary = summary
                     markClosed(summary: summary)
 
-                case .done(let final):
+                case .done(let final, _):
                     let trimmed = final.trimmingCharacters(in: .whitespacesAndNewlines)
                     _ = write(trimmed, into: bubble)
                     replyCount += 1
