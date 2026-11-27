@@ -39,6 +39,21 @@ struct TasksOverview: Decodable {
     let today: String
     let days: [TaskDayGroup]
     let backlog: [NovaTask]
+
+    func action(for task: NovaTask) -> TaskRowAction {
+        TaskRowAction(taskID: task.id, day: today, kind: task.isDone ? .reopen : .complete)
+    }
+}
+
+// The action belongs to the snapshot that rendered the row, even while another overview loads.
+struct TaskRowAction: Equatable {
+    enum Kind: String {
+        case complete, reopen
+    }
+
+    let taskID: Int
+    let day: String
+    let kind: Kind
 }
 
 // complete, reopen and backlog all answer with the task as it now stands

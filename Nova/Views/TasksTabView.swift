@@ -3,13 +3,8 @@ import SwiftUI
 // Today, the next two days and the backlog. The Pi's day starts at 4am, so just after
 // midnight "Today" is still yesterday's date; the server's labels are shown as sent.
 struct TasksTabView: View {
-    @State private var overview: TasksOverview?
-    @State private var isLoading = true
-    @State private var loadError: String?
-    @State private var message: String?
-    @State private var busy: Set<Int> = []
+    @StateObject private var state = TasksTabState()
     @State private var showingNew = false
-    @State private var loadSequence = 0
 
     var body: some View {
         NavigationStack {
@@ -17,7 +12,7 @@ struct TasksTabView: View {
                 Theme.background.ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
-                    if let message {
+                    if let message = state.message {
                         Text(message)
                             .novaFont(12, design: .monospaced)
                             .foregroundColor(Theme.textPrimary)
@@ -25,16 +20,16 @@ struct TasksTabView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20)
                             .padding(.vertical, 8)
-                            .onTapGesture { self.message = nil }
+                            .onTapGesture { state.dismissMessage() }
                     }
                     content
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .task { await load() }
+        .task { await state.load() }
         .sheet(isPresented: $showingNew) {
-            NewTaskSheet { await load() }
+            NewTaskSheet { await state.load() }
         }
     }
 
@@ -67,7 +62,7 @@ struct TasksTabView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let overview {
+        if let overview = state.overview {
             List {
                 ForEach(overview.days) { day in
                     Section {
@@ -75,7 +70,7 @@ struct TasksTabView: View {
                             emptyRow
                         }
                         ForEach(day.tasks) { task in
-                            row(task, swipeToBacklog: !task.daily && !task.isDone)
+                            row(task, action: overview.action(for: task), swipeToBacklog: !task.daily && !task.isDone)
                         }
                     } header: {
                         sectionHeader(day.label)
@@ -86,7 +81,7 @@ struct TasksTabView: View {
                         emptyRow
                     }
                     ForEach(overview.backlog) { task in
-                        row(task, swipeToBacklog: false)
+                        row(task, action: overview.action(for: task), swipeToBacklog: false)
                     }
                 } header: {
                     sectionHeader("Backlog")
@@ -94,19 +89,19 @@ struct TasksTabView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .refreshable { await load() }
-        } else if isLoading {
+            .refreshable { await state.load() }
+        } else if state.isLoading {
             Spacer()
             ProgressView().tint(Theme.accent)
             Spacer()
         } else {
             Spacer()
-            Text(loadError ?? "Could not load tasks.")
+            Text(state.loadError ?? "Could not load tasks.")
                 .novaFont(13, design: .monospaced)
                 .foregroundColor(Theme.textPrimary)
                 .multilineTextAlignment(.center)
                 .padding(24)
-            Button("Try again") { Task { await load() } }
+            Button("Try again") { Task { await state.load() } }
                 .novaFont(12, weight: .medium, design: .monospaced)
                 .foregroundColor(Theme.accent)
             Spacer()
@@ -131,75 +126,26 @@ struct TasksTabView: View {
             .listRowSeparator(.hidden)
     }
 
-    private func row(_ task: NovaTask, swipeToBacklog: Bool) -> some View {
-        TaskRowView(task: task, isBusy: busy.contains(task.id)) {
-            Task { await toggle(task) }
+    private func row(_ task: NovaTask, action: TaskRowAction, swipeToBacklog: Bool) -> some View {
+        TaskRowView(task: task, isBusy: state.busy.contains(task.id)) {
+            Task {
+                await state.toggle(action) {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+            }
         }
         .listRowBackground(Theme.background)
         .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if swipeToBacklog {
                 Button {
-                    Task { await moveToBacklog(task) }
+                    Task { await state.moveToBacklog(id: task.id) }
                 } label: {
                     Label("Backlog", systemImage: "tray.and.arrow.down")
                 }
                 .tint(Theme.textSecondary)
             }
         }
-    }
-
-    // Reading again after every action, success or not, so the screen is the Pi's word
-    // and never a guess
-    private func load() async {
-        // Answers can arrive out of order; only the newest request may change the screen
-        loadSequence += 1
-        let mine = loadSequence
-        do {
-            let fresh = try await APIService.fetchTasksOverview()
-            guard mine == loadSequence else { return }
-            overview = fresh
-            loadError = nil
-        } catch {
-            guard mine == loadSequence else { return }
-            if overview == nil {
-                loadError = error.localizedDescription
-            } else {
-                message = error.localizedDescription
-            }
-        }
-        isLoading = false
-    }
-
-    private func toggle(_ task: NovaTask) async {
-        guard !busy.contains(task.id) else { return }
-        busy.insert(task.id)
-        message = nil
-        do {
-            if task.isDone {
-                _ = try await APIService.reopenTask(id: task.id)
-            } else {
-                _ = try await APIService.completeTask(id: task.id)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            }
-        } catch {
-            message = error.localizedDescription
-        }
-        await load()
-        busy.remove(task.id)
-    }
-
-    private func moveToBacklog(_ task: NovaTask) async {
-        guard !busy.contains(task.id) else { return }
-        busy.insert(task.id)
-        message = nil
-        do {
-            _ = try await APIService.backlogTask(id: task.id)
-        } catch {
-            message = error.localizedDescription
-        }
-        await load()
-        busy.remove(task.id)
     }
 }
 

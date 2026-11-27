@@ -9,6 +9,7 @@ enum APIError: LocalizedError {
     case streamEndedEarly
     // The server refused and said why, like "That memory is already stored"
     case rejected(String)
+    case dayChanged
     // A session route answered 409: the session is closed or missed, so it is read only now
     case notOpen(String)
 
@@ -21,6 +22,7 @@ enum APIError: LocalizedError {
         case .decodingError(let msg):   return "Data error: \(msg)"
         case .streamEndedEarly:         return "The reply stopped partway through."
         case .rejected(let reason):     return reason
+        case .dayChanged:                return "The day changed at 4 a.m. Nothing was changed."
         case .notOpen(let reason):      return reason
         }
     }
@@ -205,21 +207,17 @@ enum APIService {
         return response.task
     }
 
-    static func completeTask(id: Int) async throws -> NovaTask {
-        try await taskAction(id: id, action: "complete")
-    }
-
-    static func reopenTask(id: Int) async throws -> NovaTask {
-        try await taskAction(id: id, action: "reopen")
+    static func applyTaskAction(_ action: TaskRowAction) async throws -> NovaTask {
+        let request = try await jsonRequest(
+            path: "/tasks/\(action.taskID)/\(action.kind.rawValue)",
+            method: "POST", body: ["day": action.day])
+        let response: TaskResponse = try await perform(request, rules: .taskDayGuard)
+        return response.task
     }
 
     // Clears the day and must do, and the Pi removes the task's MILES calendar block
     static func backlogTask(id: Int) async throws -> NovaTask {
-        try await taskAction(id: id, action: "backlog")
-    }
-
-    private static func taskAction(id: Int, action: String) async throws -> NovaTask {
-        var request = try await authenticatedRequest(path: "/tasks/\(id)/\(action)")
+        var request = try await authenticatedRequest(path: "/tasks/\(id)/backlog")
         request.httpMethod = "POST"
         let response: TaskResponse = try await perform(request)
         return response.task
@@ -493,14 +491,19 @@ enum APIService {
     // open, and the screen turns read only on it. Every other status means what it does
     // everywhere else.
     private enum StatusRules {
-        case standard, session
+        case standard, session, taskDayGuard
     }
 
     private static func check(_ response: URLResponse, data: Data, rules: StatusRules) throws {
-        if rules == .session, let http = response as? HTTPURLResponse, http.statusCode == 409 {
+        if rules != .standard, let http = response as? HTTPURLResponse, http.statusCode == 409 {
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let detail = (object?["detail"] as? String) ?? ""
-            throw APIError.notOpen(detail.isEmpty ? "This session is no longer open." : detail)
+            if rules == .session {
+                let detail = (object?["detail"] as? String) ?? ""
+                throw APIError.notOpen(detail.isEmpty ? "This session is no longer open." : detail)
+            }
+            if object?["code"] as? String == "day_changed" {
+                throw APIError.dayChanged
+            }
         }
         try checkStatus(response, data: data)
     }
