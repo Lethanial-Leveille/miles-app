@@ -38,29 +38,48 @@ enum PushService {
         UIApplication.shared.registerForRemoteNotifications()
     }
 
-    // The Approve and Skip buttons on an approval push. Both need the phone unlocked, and both
+    // The Approve and Skip buttons on a text approval push. Both need the phone unlocked, and both
     // open the app, because the decision is sent with his full login, which may need Face ID.
-    nonisolated static let approvalCategory = "MILES_APPROVAL"
-    nonisolated static let approveAction = "APPROVE"
-    nonisolated static let skipAction = "SKIP"
+    nonisolated static let approvalCategory = PushIDs.approvalCategory
+    nonisolated static let approveAction = PushIDs.approveAction
+    nonisolated static let skipAction = PushIDs.skipAction
+
+    // The Canceled button says what it does on the lock screen, because it emails the family
+    // and cannot be undone.
+    nonisolated static let canceledTitle = "Canceled, emails family"
 
     static func registerCategories() {
-        let approve = UNNotificationAction(identifier: approveAction, title: "Approve",
-                                           options: [.authenticationRequired, .foreground])
-        let skip = UNNotificationAction(identifier: skipAction, title: "Skip",
+        let secured: UNNotificationActionOptions = [.authenticationRequired, .foreground]
+        let approve = UNNotificationAction(identifier: PushIDs.approveAction, title: "Approve", options: secured)
+        let skip = UNNotificationAction(identifier: PushIDs.skipAction, title: "Skip",
                                         options: [.authenticationRequired, .foreground, .destructive])
-        let category = UNNotificationCategory(identifier: approvalCategory, actions: [approve, skip],
+        let approval = UNNotificationCategory(identifier: PushIDs.approvalCategory, actions: [approve, skip],
                                               intentIdentifiers: [], options: [])
-        // iOS replaces the whole set on every call, so both categories go in together.
-        UNUserNotificationCenter.current().setNotificationCategories([category, watchdogCategory()])
+        // A session follow up: did it happen, or was it canceled
+        let completed = UNNotificationAction(identifier: PushIDs.statusCompletedAction, title: "Completed",
+                                             options: secured)
+        let canceled = UNNotificationAction(identifier: PushIDs.statusCanceledAction, title: canceledTitle,
+                                            options: [.authenticationRequired, .foreground, .destructive])
+        let statusSkip = UNNotificationAction(identifier: PushIDs.statusSkipAction, title: "Skip", options: secured)
+        let status = UNNotificationCategory(identifier: PushIDs.statusCategory,
+                                            actions: [completed, canceled, statusSkip],
+                                            intentIdentifiers: [], options: [])
+        // "Want to reschedule?" after a cancel
+        let yes = UNNotificationAction(identifier: PushIDs.yesAction, title: "Yes", options: secured)
+        let no = UNNotificationAction(identifier: PushIDs.noAction, title: "No", options: secured)
+        let yesNo = UNNotificationCategory(identifier: PushIDs.yesNoCategory, actions: [yes, no],
+                                           intentIdentifiers: [], options: [])
+        // iOS replaces the whole set on every call, so every category goes in together.
+        UNUserNotificationCenter.current().setNotificationCategories(
+            [approval, status, yesNo, watchdogCategory()])
     }
 
     // The Mac missed a scheduled job (the 7 PM drafts, the 9 PM summaries). Three answers, each
     // sent with his full login: run it when the Mac next checks in, ask again at 7 AM, or drop it.
-    nonisolated static let watchdogCategoryID = "MILES_WATCHDOG"
-    nonisolated static let retryAction = "WATCHDOG_RETRY"
-    nonisolated static let remindAction = "WATCHDOG_REMIND"
-    nonisolated static let skipTonightAction = "WATCHDOG_SKIP"
+    nonisolated static let watchdogCategoryID = PushIDs.watchdogCategory
+    nonisolated static let retryAction = PushIDs.retryAction
+    nonisolated static let remindAction = PushIDs.remindAction
+    nonisolated static let skipTonightAction = PushIDs.skipTonightAction
 
     private static func watchdogCategory() -> UNNotificationCategory {
         let retry = UNNotificationAction(identifier: retryAction, title: "Retry when awake",
@@ -82,16 +101,34 @@ enum PushService {
         }
     }
 
-    // One tap on one request. The result is shown as a local notification, so he knows whether
-    // it went through without opening anything else.
-    static func decide(approvalID: Int, approve: Bool) async {
+    // One tap on one request: approve or skip a text, choose a status or a yes or no, or skip a
+    // follow up. The result is shown as a local notification, so he knows whether it went
+    // through, and then the request itself is opened in Nova, not the home screen.
+    static func decide(approvalID: Int, decision: ApprovalDecision) async {
         do {
-            try await APIService.decideApproval(id: approvalID, approve: approve)
-            await confirm(approve ? "Approved. The Mac will do it now." : "Skipped. Nothing will be done.")
+            switch decision {
+            case .approve: try await APIService.decideApproval(id: approvalID, approve: true)
+            case .skip: try await APIService.decideApproval(id: approvalID, approve: false)
+            case .choose(let choice): try await APIService.chooseApproval(id: approvalID, choice: choice)
+            }
+            await confirm(confirmation(decision))
         } catch {
             await confirm("Not recorded: \(error.localizedDescription)")
         }
         ApprovalRouter.shared.refresh()
+        PushRouter.shared.deliver(.openApproval(id: approvalID))
+    }
+
+    nonisolated static func confirmation(_ decision: ApprovalDecision) -> String {
+        switch decision {
+        case .approve: return "Approved. The Mac will do it now."
+        case .skip: return "Skipped. Nothing will be done."
+        case .choose("Completed"): return "Completed. The Mac will mark it in Evallo."
+        case .choose("Canceled"): return "Canceled. The Mac will cancel it in Evallo and email the family."
+        case .choose("Yes"): return "Yes. It will be added to your tasks."
+        case .choose("No"): return "No. Nothing will be done."
+        case .choose(let other): return "\(other). Recorded."
+        }
     }
 
     private static func confirm(_ body: String) async {
@@ -172,67 +209,29 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         print("[Nova] Could not register for push: \(error.localizedDescription)")
     }
 
-    // A tap on an approval push: Approve or Skip decide that one request; a plain tap opens the
-    // approvals screen on it.
+    // A tap on a MILES push. The payload is turned into one route by PushRouting (pure, and
+    // checked in Tests/PushRouteChecks.swift); the route is then held by PushRouter until the tab
+    // view is on screen. A button decides that one request and then opens it.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
         let content = response.notification.request.content
-        let info = content.userInfo
-        let approvalID = (info["approval_id"] as? Int) ?? (info["approval_id"] as? NSNumber)?.intValue
-        if content.categoryIdentifier == PushService.watchdogCategoryID,
-           let id = (info["watchdog_id"] as? Int) ?? (info["watchdog_id"] as? NSNumber)?.intValue {
-            let decision: String? = [PushService.retryAction: "retry",
-                                     PushService.remindAction: "remind",
-                                     PushService.skipTonightAction: "skip"][response.actionIdentifier]
-            if let decision {
-                await PushService.decideWatchdog(alertID: id, decision: decision)
-                return
-            }
-        }
-        if content.categoryIdentifier == PushService.approvalCategory, let id = approvalID {
-            switch response.actionIdentifier {
-            case PushService.approveAction:
-                await PushService.decide(approvalID: id, approve: true)
-                return
-            case PushService.skipAction:
-                await PushService.decide(approvalID: id, approve: false)
-                return
-            default:
-                break
-            }
-        }
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        // A plain tap on a MILES push (not a timer or reminder): a problem opens in full; anything
-        // else opens Approvals on the request it was about.
-        let kind = (info["kind"] as? String) ?? content.threadIdentifier
-        // A session push (the nightly review and its reminder) opens that session. It has no
-        // category, so a plain tap is the only way here.
-        if kind == "session" {
-            let sessionID = (info["session_id"] as? Int) ?? (info["session_id"] as? NSNumber)?.intValue
-            await MainActor.run {
-                if let sessionID {
-                    SessionRouter.shared.open(sessionID: sessionID)
-                } else {
-                    SessionRouter.shared.openList()
-                }
-            }
-            return
-        }
-        guard ["approval", "agent", "watchdog", "login"].contains(kind)
-                || content.categoryIdentifier == PushService.watchdogCategoryID else { return }
-        let isError = (info["level"] as? String) == "error"
-            || content.categoryIdentifier == PushService.watchdogCategoryID
-        let note = PushNote(title: content.title,
-                            detail: (info["detail"] as? String) ?? content.body,
-                            approvalID: approvalID)
-        await MainActor.run {
-            if isError {
-                ApprovalRouter.shared.showError(note)
-            } else {
-                ApprovalRouter.shared.open(approvalID: approvalID)
-            }
+        let input = PushInput(userInfo: content.userInfo, category: content.categoryIdentifier,
+                              actionID: response.actionIdentifier, threadID: content.threadIdentifier,
+                              title: content.title, body: content.body)
+        PushLog.received(input)
+        let route = PushRouting.route(input)
+        PushLog.chosen(route)
+        switch route {
+        case .watchdog(let id, let decision):
+            await PushService.decideWatchdog(alertID: id, decision: decision)
+        case .decide(let id, let decision):
+            await PushService.decide(approvalID: id, decision: decision)
+        case .none:
+            break
+        default:
+            await MainActor.run { PushRouter.shared.deliver(route) }
         }
     }
 

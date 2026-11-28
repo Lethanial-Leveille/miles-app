@@ -9,23 +9,19 @@ import SwiftUI
 final class SessionRouter: ObservableObject {
     static let shared = SessionRouter()
 
-    // The session to show over everything, from a push or nova://session/<id>
-    @Published var presented: SessionLink?
     // Set by nova://sessions; MainTabView switches to the Sessions tab and clears it
     @Published var wantsList = false
     // Bumped whenever a session changes, so an open list reloads
     @Published var revision = 0
 
     func open(sessionID: Int) {
-        // Two sheets cannot show at once, so a session tap takes the place of an approvals one
-        ApprovalRouter.shared.isOpen = false
-        ApprovalRouter.shared.errorNote = nil
-        presented = SessionLink(id: sessionID)
+        // PushRouter holds it until the tab view is up and shows one sheet at a time, so a
+        // session tap takes the place of an approvals one
+        PushRouter.shared.deliver(.session(id: sessionID))
     }
 
     func openList() {
-        presented = nil
-        wantsList = true
+        PushRouter.shared.deliver(.sessionList)
     }
 
     // nova://session/12 and nova://sessions. Returns false for anything else.

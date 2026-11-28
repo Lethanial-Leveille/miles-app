@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct MainTabView: View {
-    @ObservedObject private var router = ApprovalRouter.shared
+    @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var sessions = SessionRouter.shared
 
     enum Tab: Hashable {
@@ -43,17 +43,21 @@ struct MainTabView: View {
                 .tag(Tab.settings)
         }
         .tint(Theme.accent)
-        // A tap on a MILES push lands here: the request it was about, or the problem in full
-        .sheet(isPresented: $router.isOpen) {
-            ApprovalsView()
+        // A tap on a MILES push, or nova://session/<id>, lands here: the request, the problem in
+        // full, or the session. One sheet, held by PushRouter until this view is on screen.
+        .sheet(item: push.presentedBinding) { shown in
+            switch shown {
+            case .approvals:
+                ApprovalsView()
+            case .error(let title, let detail, let approvalID):
+                let note = PushNote(title: title, detail: detail, approvalID: approvalID)
+                ErrorDetailView(note: note)
+            case .session(let id):
+                SessionView(sessionID: id)
+            }
         }
-        .sheet(item: $router.errorNote) { note in
-            ErrorDetailView(note: note)
-        }
-        // A session push or nova://session/<id>, including one that launched the app
-        .sheet(item: $sessions.presented) { link in
-            SessionView(sessionID: link.id)
-        }
+        .task { await push.tabAppeared() }
+        .onDisappear { push.tabGone() }
         // nova://sessions. Checked on appear too, for a link that arrived before the login did.
         .onAppear { showListIfAsked() }
         .onChange(of: sessions.wantsList) { showListIfAsked() }

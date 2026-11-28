@@ -29,7 +29,7 @@ struct ErrorDetailView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .task {
+        .task(id: note.approvalID) {
             guard let id = note.approvalID else { return }
             do { approval = try await APIService.fetchApproval(id: id) }
             catch { loadError = error.localizedDescription }
