@@ -31,13 +31,14 @@ struct Approval: Decodable, Identifiable {
         private enum Keys: String, CodingKey { case parts, firstName, start, end, options, choice }
 
         init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: Keys.self)
-            parts = try? c.decode([String].self, forKey: .parts)
-            firstName = try? c.decode(String.self, forKey: .firstName)
-            start = try? c.decode(String.self, forKey: .start)
-            end = try? c.decode(String.self, forKey: .end)
-            options = try? c.decode([String].self, forKey: .options)
-            choice = try? c.decode(String.self, forKey: .choice)
+            // A payload that is not an object (an old or odd one) reads as empty
+            let c = try? decoder.container(keyedBy: Keys.self)
+            parts = try? c?.decode([String].self, forKey: .parts)
+            firstName = try? c?.decode(String.self, forKey: .firstName)
+            start = try? c?.decode(String.self, forKey: .start)
+            end = try? c?.decode(String.self, forKey: .end)
+            options = try? c?.decode([String].self, forKey: .options)
+            choice = try? c?.decode(String.self, forKey: .choice)
         }
     }
 
@@ -60,7 +61,11 @@ struct Approval: Decodable, Identifiable {
 
     private static func parse(_ text: String?) -> Date? {
         guard let text else { return nil }
-        return ISO8601DateFormatter().date(from: text)
+        let plain = ISO8601DateFormatter()
+        if let d = plain.date(from: text) { return d }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text)
     }
 
     private static func format(_ date: Date, _ pattern: String) -> String {

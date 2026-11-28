@@ -44,6 +44,21 @@ struct ApprovalDecodeChecks {
         {"id":3,"kind":"imessage","summary":"s","status":"pending","expires_at":"x"}
         """)
         precondition(bare.payload == nil)
+        // A payload that is a string or an array reads as empty, never throws
+        let str = try approval("""
+        {"id":8,"kind":"evallo_status","summary":"s","status":"pending","expires_at":"x","payload":"old"}
+        """)
+        precondition(str.payload != nil && str.options.isEmpty && str.sessionWhen == nil)
+        let arr = try approval("""
+        {"id":9,"kind":"imessage","summary":"s","status":"pending","expires_at":"x","payload":[1,2]}
+        """)
+        precondition(arr.payload != nil && arr.messages.isEmpty && arr.firstName == nil)
+        // Times with fractional seconds parse too
+        let frac = try approval("""
+        {"id":10,"kind":"evallo_status","summary":"s","status":"pending","expires_at":"x",
+         "payload":{"start":"2026-11-28T15:30:00.000-05:00","end":"2026-11-28T16:15:00.250-05:00","options":["Completed","Canceled"]}}
+        """)
+        precondition(frac.sessionWhen == "Saturday 3:30 PM to 4:15 PM")
         print("ApprovalDecodeChecks passed")
     }
 }

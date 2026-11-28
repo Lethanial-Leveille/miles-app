@@ -52,7 +52,7 @@ struct PushRouteChecks {
         precondition(route(data, category: status, action: PushIDs.statusCanceledAction)
                      == .decide(approvalID: 21, .choose("Canceled")))
         precondition(route(data, category: status, action: PushIDs.statusSkipAction)
-                     == .decide(approvalID: 21, .choose("Skip")))
+                     == .decide(approvalID: 21, .skip))
         precondition(route(data, category: PushIDs.yesNoCategory, action: PushIDs.yesAction)
                      == .decide(approvalID: 21, .choose("Yes")))
         precondition(route(data, category: PushIDs.yesNoCategory, action: PushIDs.noAction)
@@ -64,7 +64,13 @@ struct PushRouteChecks {
         // A button in the wrong category, or with no request id, does nothing
         precondition(route(data, category: status, action: PushIDs.approveAction) == .none)
         precondition(route(data, category: PushIDs.yesNoCategory, action: PushIDs.statusCanceledAction) == .none)
-        precondition(route(["kind": "approval"], category: status, action: PushIDs.statusCompletedAction) == .none)
+        // A status or yes/no button on a push with no approval_id shows a note instead of nothing
+        precondition(route(["kind": "approval"], category: status, action: PushIDs.statusCompletedAction)
+                     == .localNote("That request could not be found."))
+        precondition(route([:], category: PushIDs.yesNoCategory, action: PushIDs.noAction)
+                     == .localNote("That request could not be found."))
+        precondition(route([:], category: status, action: PushIDs.approveAction) == .none)
+        precondition(PushPresentation.from(.localNote("x")) == nil)
         let wd: [AnyHashable: Any] = ["watchdog_id": 4]
         precondition(route(wd, category: PushIDs.watchdogCategory, action: PushIDs.retryAction)
                      == .watchdog(alertID: 4, decision: "retry"))

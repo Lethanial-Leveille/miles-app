@@ -221,24 +221,23 @@ struct ApprovalsView: View {
     @ViewBuilder
     private func followUpButtons(_ a: Approval) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if a.isStatus {
-                Text("Canceled emails the family and cannot be undone.")
-                    .novaFont(11, design: .monospaced)
-                    .foregroundColor(Theme.alert)
-            }
-            HStack(spacing: 12) {
-                ForEach(a.options, id: \.self) { option in
-                    Button { choose(a, option) } label: {
-                        Text(option == "Canceled" ? PushService.canceledTitle : option)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity).padding(.vertical, 10)
-                    }
-                    .foregroundColor(option == "Canceled" ? Theme.textPrimary : Theme.onAccent)
-                    .background(option == "Canceled" ? Theme.alert.opacity(0.35) : Theme.done)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            // Canceled sits on its own row, under Completed, with its warning right above it.
+            ForEach(a.options, id: \.self) { option in
+                if option == "Canceled" {
+                    Text("Canceled emails the family and cannot be undone.")
+                        .novaFont(11, design: .monospaced)
+                        .foregroundColor(Theme.alert)
                 }
+                Button { choose(a, option) } label: {
+                    Text(option == "Canceled" ? PushService.canceledTitle : option)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                }
+                .foregroundColor(option == "Canceled" ? Theme.textPrimary : Theme.onAccent)
+                .background(option == "Canceled" ? Theme.alert.opacity(0.35) : Theme.done)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
-            Button { choose(a, "Skip") } label: {
+            Button { decide(a, approve: false) } label: {
                 Text("Skip").frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             .foregroundColor(Theme.textPrimary)

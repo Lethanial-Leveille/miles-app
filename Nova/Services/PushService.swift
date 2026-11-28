@@ -125,14 +125,13 @@ enum PushService {
         case .skip: return "Skipped. Nothing will be done."
         case .choose("Completed"): return "Completed. The Mac will mark it in Evallo."
         case .choose("Canceled"): return "Canceled. The Mac will cancel it in Evallo and email the family."
-        case .choose("Skip"): return "Skipped. Nothing will be done."
         case .choose("Yes"): return "Yes. It will be added to your tasks."
         case .choose("No"): return "No. Nothing will be done."
         case .choose(let other): return "\(other). Recorded."
         }
     }
 
-    private static func confirm(_ body: String) async {
+    fileprivate static func confirm(_ body: String) async {
         let content = UNMutableNotificationContent()
         content.title = "Nova"
         content.body = body
@@ -229,6 +228,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             await PushService.decideWatchdog(alertID: id, decision: decision)
         case .decide(let id, let decision):
             await PushService.decide(approvalID: id, decision: decision)
+        case .localNote(let text):
+            await PushService.confirm(text)
         case .none:
             break
         default:

@@ -48,6 +48,8 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case decide(approvalID: Int, ApprovalDecision)
     // Reminders, timers, dismissals, anything that is not MILES business
     case none
+    // A status or yes/no button on a push that named no request: shown as a local note
+    case localNote(String)
 
     var name: String {
         switch self {
@@ -58,6 +60,7 @@ nonisolated enum PushRoute: Equatable, Sendable {
         case .watchdog: return "watchdog"
         case .decide: return "decide"
         case .none: return "none"
+        case .localNote: return "localNote"
         }
     }
 }
@@ -107,7 +110,7 @@ nonisolated enum PushRouting {
         case (PushIDs.approvalCategory, PushIDs.skipAction): return .skip
         case (PushIDs.statusCategory, PushIDs.statusCompletedAction): return .choose("Completed")
         case (PushIDs.statusCategory, PushIDs.statusCanceledAction): return .choose("Canceled")
-        case (PushIDs.statusCategory, PushIDs.statusSkipAction): return .choose("Skip")
+        case (PushIDs.statusCategory, PushIDs.statusSkipAction): return .skip
         case (PushIDs.yesNoCategory, PushIDs.yesAction): return .choose("Yes")
         case (PushIDs.yesNoCategory, PushIDs.noAction): return .choose("No")
         default: return nil
@@ -125,6 +128,10 @@ nonisolated enum PushRouting {
             if requestCategories.contains(input.category), let id = input.approvalID,
                let decision = decision(category: input.category, actionID: input.actionID) {
                 return .decide(approvalID: id, decision)
+            }
+            if requestCategories.contains(input.category), input.approvalID == nil,
+               decision(category: input.category, actionID: input.actionID) != nil {
+                return .localNote("That request could not be found.")
             }
             return .none
         }
@@ -175,7 +182,7 @@ nonisolated enum PushPresentation: Equatable, Identifiable, Sendable {
         case .openApproval: return .approvals
         case .errorNote(let title, let detail, let id): return .error(title: title, detail: detail, approvalID: id)
         case .session(let id): return .session(id: id)
-        case .sessionList, .watchdog, .decide, .none: return nil
+        case .sessionList, .watchdog, .decide, .none, .localNote: return nil
         }
     }
 }
