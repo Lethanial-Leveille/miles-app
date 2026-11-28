@@ -106,12 +106,20 @@ enum PushService {
     // through, and then the request itself is opened in Nova, not the home screen.
     static func decide(approvalID: Int, decision: ApprovalDecision) async {
         do {
+            var message: String
             switch decision {
-            case .approve: try await APIService.decideApproval(id: approvalID, approve: true)
-            case .skip: try await APIService.decideApproval(id: approvalID, approve: false)
-            case .choose(let choice): try await APIService.chooseApproval(id: approvalID, choice: choice)
+            case .approve:
+                try await APIService.decideApproval(id: approvalID, approve: true)
+                message = confirmation(decision)
+            case .skip:
+                try await APIService.decideApproval(id: approvalID, approve: false)
+                message = confirmation(decision)
+            case .choose(let choice):
+                // Worded from the request the Pi returned, not from the tap
+                let returned = try await APIService.chooseApproval(id: approvalID, choice: choice)
+                message = Approval.confirmation(choice: choice, returned: returned)
             }
-            await confirm(confirmation(decision))
+            await confirm(message)
         } catch {
             await confirm("Not recorded: \(error.localizedDescription)")
         }
@@ -125,7 +133,6 @@ enum PushService {
         case .skip: return "Skipped. Nothing will be done."
         case .choose("Completed"): return "Completed. The Mac will mark it in Evallo."
         case .choose("Canceled"): return "Canceled. The Mac will cancel it in Evallo and email the family."
-        case .choose("Yes"): return "Yes. It will be added to your tasks."
         case .choose("No"): return "No. Nothing will be done."
         case .choose(let other): return "\(other). Recorded."
         }

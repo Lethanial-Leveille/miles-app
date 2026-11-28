@@ -42,6 +42,26 @@ struct Approval: Decodable, Identifiable {
         }
     }
 
+    // What to tell him after he chose `choice`, built from the request the Pi sent BACK, not
+    // from what he tapped: a Yes can lose to a Skip or fail to add the task.
+    static func confirmation(choice: String, returned: Approval) -> String {
+        if choice == "Yes" || returned.kind == "reschedule_offer" {
+            switch returned.status {
+            case "done": return "Yes. It will be added to your tasks."
+            case "skipped": return "Skipped, nothing was added."
+            case "failed": return "Could not add the task."
+            default: break
+            }
+        }
+        switch choice {
+        case "Completed": return "Completed. The Mac will mark it in Evallo."
+        case "Canceled": return "Canceled. The Mac will cancel it in Evallo and email the family."
+        case "No": return "No. Nothing will be done."
+        case "Yes": return "Yes. Recorded, but not added yet."
+        default: return "\(choice). Recorded."
+        }
+    }
+
     var isText: Bool { kind == "imessage" }
     // "Did the session happen?" for a student, and the yes or no that follows a cancel
     var isStatus: Bool { kind == "evallo_status" }

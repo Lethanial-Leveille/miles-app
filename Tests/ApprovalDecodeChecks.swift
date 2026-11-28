@@ -59,6 +59,26 @@ struct ApprovalDecodeChecks {
          "payload":{"start":"2026-11-28T15:30:00.000-05:00","end":"2026-11-28T16:15:00.250-05:00","options":["Completed","Canceled"]}}
         """)
         precondition(frac.sessionWhen == "Saturday 3:30 PM to 4:15 PM")
+        // The confirmation is worded from the status the Pi returned, not from the tap
+        func offerBack(_ status: String) throws -> Approval {
+            try approval("""
+            {"id":11,"kind":"reschedule_offer","summary":"s","status":"\(status)","expires_at":"x",
+             "payload":{"first_name":"Jordan","options":["Yes","No"]}}
+            """)
+        }
+        let offerDone = try offerBack("done"), offerSkipped = try offerBack("skipped")
+        let offerFailed = try offerBack("failed"), offerPending = try offerBack("pending")
+        precondition(Approval.confirmation(choice: "Yes", returned: offerDone)
+                     == "Yes. It will be added to your tasks.")
+        precondition(Approval.confirmation(choice: "Yes", returned: offerSkipped)
+                     == "Skipped, nothing was added.")
+        precondition(Approval.confirmation(choice: "Yes", returned: offerFailed)
+                     == "Could not add the task.")
+        precondition(!Approval.confirmation(choice: "Yes", returned: offerPending).contains("added to your tasks"))
+        precondition(Approval.confirmation(choice: "No", returned: offerSkipped)
+                     == "Skipped, nothing was added.")
+        precondition(Approval.confirmation(choice: "Completed", returned: done)
+                     == "Completed. The Mac will mark it in Evallo.")
         print("ApprovalDecodeChecks passed")
     }
 }

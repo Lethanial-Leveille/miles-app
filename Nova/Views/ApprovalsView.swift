@@ -251,8 +251,8 @@ struct ApprovalsView: View {
         busy.insert(a.id)
         Task {
             do {
-                try await APIService.chooseApproval(id: a.id, choice: choice)
-                message = PushService.confirmation(.choose(choice))
+                let returned = try await APIService.chooseApproval(id: a.id, choice: choice)
+                message = Approval.confirmation(choice: choice, returned: returned)
                 approvals.removeAll { $0.id == a.id }
             } catch {
                 message = error.localizedDescription
