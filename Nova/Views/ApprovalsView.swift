@@ -238,7 +238,7 @@ struct ApprovalsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
-            Button { decide(a, approve: false) } label: {
+            Button { choose(a, "Skip") } label: {
                 Text("Skip").frame(maxWidth: .infinity).padding(.vertical, 10)
             }
             .foregroundColor(Theme.textPrimary)

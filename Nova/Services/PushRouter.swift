@@ -14,8 +14,11 @@ final class PushRouter: ObservableObject {
 
     // For the sheet: iOS clears it when the sheet is swiped away
     var presentedBinding: Binding<PushPresentation?> {
-        Binding(get: { self.hold.presented },
-                set: { if $0 == nil { self.hold.dismiss() } })
+        // The sequence is read when the binding is made, for the sheet it shows. A nil written
+        // late by an older sheet must not clear a newer presentation.
+        let seq = hold.presentationSeq
+        return Binding(get: { self.hold.presented },
+                       set: { if $0 == nil { self.hold.dismiss(ifSeq: seq) } })
     }
 
     func deliver(_ route: PushRoute) {

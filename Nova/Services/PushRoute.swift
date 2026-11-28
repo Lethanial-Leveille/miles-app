@@ -107,7 +107,7 @@ nonisolated enum PushRouting {
         case (PushIDs.approvalCategory, PushIDs.skipAction): return .skip
         case (PushIDs.statusCategory, PushIDs.statusCompletedAction): return .choose("Completed")
         case (PushIDs.statusCategory, PushIDs.statusCanceledAction): return .choose("Canceled")
-        case (PushIDs.statusCategory, PushIDs.statusSkipAction): return .skip
+        case (PushIDs.statusCategory, PushIDs.statusSkipAction): return .choose("Skip")
         case (PushIDs.yesNoCategory, PushIDs.yesAction): return .choose("Yes")
         case (PushIDs.yesNoCategory, PushIDs.noAction): return .choose("No")
         default: return nil
@@ -186,6 +186,8 @@ nonisolated struct PushHold: Equatable {
     private(set) var held: PushRoute?
     private(set) var tabReady = false
     private(set) var presented: PushPresentation?
+    // Counts presentations, so a late dismissal of an older sheet can be told from the current one
+    private(set) var presentationSeq = 0
     // Set when a push asked for the Sessions tab; the tab view switches and clears it
     private(set) var wantsList = false
 
@@ -205,6 +207,7 @@ nonisolated struct PushHold: Equatable {
             wantsList = true
         } else if let next = PushPresentation.from(route) {
             presented = next
+            presentationSeq += 1
         }
         return route
     }
@@ -218,6 +221,11 @@ nonisolated struct PushHold: Equatable {
     }
 
     mutating func dismiss() { presented = nil }
+
+    // A dismissal that belongs to an older sheet is ignored
+    mutating func dismiss(ifSeq seq: Int) {
+        if seq == presentationSeq { presented = nil }
+    }
     mutating func listShown() { wantsList = false }
 }
 

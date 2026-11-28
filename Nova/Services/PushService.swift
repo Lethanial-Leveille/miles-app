@@ -125,6 +125,7 @@ enum PushService {
         case .skip: return "Skipped. Nothing will be done."
         case .choose("Completed"): return "Completed. The Mac will mark it in Evallo."
         case .choose("Canceled"): return "Canceled. The Mac will cancel it in Evallo and email the family."
+        case .choose("Skip"): return "Skipped. Nothing will be done."
         case .choose("Yes"): return "Yes. It will be added to your tasks."
         case .choose("No"): return "No. Nothing will be done."
         case .choose(let other): return "\(other). Recorded."

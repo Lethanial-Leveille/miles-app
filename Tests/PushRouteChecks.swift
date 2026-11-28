@@ -52,7 +52,7 @@ struct PushRouteChecks {
         precondition(route(data, category: status, action: PushIDs.statusCanceledAction)
                      == .decide(approvalID: 21, .choose("Canceled")))
         precondition(route(data, category: status, action: PushIDs.statusSkipAction)
-                     == .decide(approvalID: 21, .skip))
+                     == .decide(approvalID: 21, .choose("Skip")))
         precondition(route(data, category: PushIDs.yesNoCategory, action: PushIDs.yesAction)
                      == .decide(approvalID: 21, .choose("Yes")))
         precondition(route(data, category: PushIDs.yesNoCategory, action: PushIDs.noAction)
@@ -123,6 +123,16 @@ struct PushRouteChecks {
         hold.store(.openApproval(id: 4))
         _ = hold.consume()
         hold.dismiss()
+        precondition(hold.presented == nil)
+        // A late dismissal from an older sheet must not clear a newer presentation
+        hold.store(.openApproval(id: 5))
+        _ = hold.consume()
+        let oldSeq = hold.presentationSeq
+        hold.store(.openApproval(id: 6))
+        _ = hold.consume()
+        hold.dismiss(ifSeq: oldSeq)
+        precondition(hold.presented == .approvals)
+        hold.dismiss(ifSeq: hold.presentationSeq)
         precondition(hold.presented == nil)
         print("PushRouteChecks passed")
     }
