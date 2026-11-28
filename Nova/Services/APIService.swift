@@ -142,6 +142,16 @@ enum APIService {
         try await performNoContent(request)
     }
 
+    // A follow up question has no approve: the answer is one of the request's own options
+    // ("Completed", "Canceled", "Yes", "No"). Full login only; the Pi refuses a second answer.
+    static func chooseApproval(id: Int, choice: String) async throws {
+        var request = try await authenticatedRequest(path: "/approvals/\(id)/choose")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["choice": choice])
+        try await performNoContent(request)
+    }
+
     // The Mac missed a job: "retry", "remind" (7 AM) or "skip". Returns the Pi's one-line answer.
     static func decideWatchdog(id: Int, decision: String) async throws -> String {
         var request = try await authenticatedRequest(path: "/watchdog/\(id)/\(decision)")

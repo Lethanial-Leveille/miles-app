@@ -19,9 +19,57 @@ struct Approval: Decodable, Identifiable {
     struct Payload: Decodable {
         // A reminder is several messages sent in order: the words, then the Zoom link alone.
         let parts: [String]?
+        // A session follow up: whose session, when (Eastern ISO), the buttons, and the answer
+        // once one was given. Every key is optional and a wrong type reads as missing, so an
+        // old request, or a new field the app does not know, never fails the whole list.
+        let firstName: String?
+        let start: String?
+        let end: String?
+        let options: [String]?
+        let choice: String?
+
+        private enum Keys: String, CodingKey { case parts, firstName, start, end, options, choice }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            parts = try? c.decode([String].self, forKey: .parts)
+            firstName = try? c.decode(String.self, forKey: .firstName)
+            start = try? c.decode(String.self, forKey: .start)
+            end = try? c.decode(String.self, forKey: .end)
+            options = try? c.decode([String].self, forKey: .options)
+            choice = try? c.decode(String.self, forKey: .choice)
+        }
     }
 
     var isText: Bool { kind == "imessage" }
+    // "Did the session happen?" for a student, and the yes or no that follows a cancel
+    var isStatus: Bool { kind == "evallo_status" }
+    var isRescheduleOffer: Bool { kind == "reschedule_offer" }
+    var firstName: String? { payload?.firstName }
+    var options: [String] { payload?.options ?? [] }
+    var choice: String? { payload?.choice }
+
+    // "Saturday 3:30 PM to 4:15 PM", in Eastern time like the push. Nil when the times are missing.
+    var sessionWhen: String? {
+        guard let start = Self.parse(payload?.start) else { return nil }
+        let day = Self.format(start, "EEEE")
+        let from = Self.format(start, "h:mm a")
+        guard let end = Self.parse(payload?.end) else { return "\(day) \(from)" }
+        return "\(day) \(from) to \(Self.format(end, "h:mm a"))"
+    }
+
+    private static func parse(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
+    private static func format(_ date: Date, _ pattern: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        f.dateFormat = pattern
+        return f.string(from: date)
+    }
     var isPending: Bool { status == "pending" }
 
     // The messages in sending order; an older request without parts is one message.
