@@ -38,7 +38,7 @@ midnight and 04:00, overlapping refreshes and repeated taps.
 ```sh
 out=$(mktemp -d)
 swiftc -swift-version 5 -default-isolation MainActor -module-cache-path "$out/cache" \
-  Nova/Models/*.swift Nova/Utilities/ServerDate.swift Nova/Services/APIService.swift \
+  Nova/Models/*.swift Nova/Utilities/ServerDate.swift Nova/Services/APIService.swift Nova/Services/ChatService.swift \
   Nova/Views/TasksTabState.swift Tests/TasksDayGuardChecks.swift -o "$out/checks"
 "$out/checks"
 ```

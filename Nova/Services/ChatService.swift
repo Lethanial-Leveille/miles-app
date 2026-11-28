@@ -31,6 +31,7 @@ final class ChatService: ObservableObject {
     private var hasLoadedRecent = false
     private let conversationID = UUID()
     private var proposalReceipts: [APIService.Channel: String] = [:]
+    static let droppedStreamMessage = "The connection dropped. Nothing was confirmed. Try again."
 
     // Chat opens on the same conversation Nova is holding, including what was said in the room,
     // instead of a blank screen that hides context she can see
@@ -134,8 +135,18 @@ final class ChatService: ObservableObject {
                 return await sendWithoutStreaming(turn)
             }
             if error is URLError { connection = .offline }
-            errorMessage = error.localizedDescription
-            // Whatever arrived before the break stays on screen: she did write it
+            // The words on screen were provisional until the final frame. A bubble such as
+            // "Done. I saved the task." would claim an outcome nothing confirmed, so it goes.
+            // No automatic retry: a deliberate retry reuses the request id and the backend
+            // replay ledger answers it.
+            if let id = bubble { messages.removeAll { $0.id == id } }
+            if case APIError.streamEndedEarly = error {
+                errorMessage = Self.droppedStreamMessage
+            } else if error is URLError {
+                errorMessage = Self.droppedStreamMessage
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
         return reply
     }

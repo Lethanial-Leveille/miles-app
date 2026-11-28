@@ -102,6 +102,15 @@ private final class TasksFixtureProtocol: URLProtocol, @unchecked Sendable {
         case "Yes":
             precondition(body["proposal_receipt"] == receipt)
             payload = #"{"text":"Event created."}"#
+        case "Drop":
+            // Words arrive, then the body ends with no final frame
+            payload = #"{"text":"Done. I saved the task."}"#
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "text/event-stream"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("event: delta\ndata: \(payload)\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         default:
             preconditionFailure("Unexpected chat fixture message")
         }
@@ -141,6 +150,10 @@ struct TasksDayGuardChecks {
         let question = await chat.send(text: "Propose")
         let outcome = await chat.send(text: "Yes")
         precondition(question == "Create the synthetic event?" && outcome == "Event created.")
+        let dropped = await chat.send(text: "Drop")
+        precondition(dropped == nil)
+        precondition(chat.errorMessage == ChatService.droppedStreamMessage)
+        precondition(!chat.messages.contains { $0.text == "Done. I saved the task." })
         await checkOldRowsAcrossBoundary()
         await checkOverlappingRefreshesAndRepeatedTaps()
         await checkNoticeSurvivesFailedRefresh()
