@@ -1,44 +1,42 @@
 import SwiftUI
 
-// The header every screen pushed from Settings uses: back chevron, spaced title, and an
-// optional control on the right. Includes the hairline below it.
+// The header every pushed screen uses: the round glass back button, then a large Space Grotesk
+// title (26), and an optional control on the right. The system navigation bar is hidden
+// everywhere, so this is the only back control; the edge swipe still works (see
+// NavigationSwipeBack). On a scroll screen, hand it to novaHeaderBar with padded: false, since
+// that adds the margins itself.
 struct ScreenHeader<Trailing: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
+    var padded: Bool = true
     @ViewBuilder var trailing: () -> Trailing
 
+    init(title: String, padded: Bool = true, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.padded = padded
+        self.trailing = trailing
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .novaFont(14, weight: .medium)
-                        .foregroundColor(Theme.accent)
-                }
-                .padding(.trailing, 8)
-                .accessibilityLabel("Back")
+        HStack(spacing: Theme.Space.gap) {
+            RoundIconButton(.back, accessibilityLabel: "Back", style: .glass) { dismiss() }
 
-                Text(title)
-                    .novaFont(13, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(4)
-                Spacer()
-                trailing()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            Text(title)
+                .novaDisplay()
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            Rectangle()
-                .frame(height: 1)
-                .foregroundColor(Theme.textMuted.opacity(0.18))
+            trailing()
         }
+        .padding(.horizontal, padded ? Theme.Space.margin : 0)
+        .padding(.top, padded ? Theme.Glass.headerTop : 0)
+        .padding(.bottom, padded ? Theme.Glass.headerBottom : 0)
     }
 }
 
 extension ScreenHeader where Trailing == EmptyView {
-    init(title: String) {
-        self.init(title: title) { EmptyView() }
+    init(title: String, padded: Bool = true) {
+        self.init(title: title, padded: padded) { EmptyView() }
     }
 }
