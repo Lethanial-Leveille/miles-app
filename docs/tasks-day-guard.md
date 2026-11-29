@@ -43,6 +43,10 @@ swiftc -swift-version 5 -default-isolation MainActor -module-cache-path "$out/ca
 "$out/checks"
 ```
 
+The editing checks (piece 3: new Task fields, request bodies, Idempotency-Key
+reuse, the undo toast, `assignment_changed` and link rules) build the same
+sources with `Tests/TasksEditingChecks.swift` in place of the day guard file.
+
 The four request combinations for each backend revision also passed
 with in process FastAPI clients and throwaway databases. The tests rendered
 an overview at midnight, submitted complete or reopen just after 04:00

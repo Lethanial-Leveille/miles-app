@@ -26,7 +26,7 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 - **Your week**: seven days of Google Calendar, with events on Nova's own calendar editable in place.
 - **Reminders and timers** with live countdowns and swipe to cancel.
 - **Lists**: every list Nova keeps from "add eggs to my grocery list". Tap an item to check it off and tap it again under BOUGHT to put it back. Adding stays voice only.
-- **Today**: the tasks left for the day, daily ones marked. Two taps finish one, because finishing has no undo. The day starts at 4am, and just after midnight the screen says it is still yesterday.
+- **Tasks**: today, the next two days and the backlog. Tap a title to rename it, swipe right to finish and left to delete or send to the backlog, with five seconds to undo. Repeating tasks show their days and can be changed or stopped, and a reading or show task carries a button that opens its app or episode. The day starts at 4am, and just after midnight the screen says it is still yesterday.
 - **Home or away**: a geofence around home (Core Location's CLMonitor) tells the Pi when I leave and come back, so Nova can tell an empty apartment from a quiet one. Only "home" or "away" leaves the phone, never coordinates. It runs on a long lived device token that can only report this and Health data, since a login lasts an hour and the phone is in my pocket when it matters.
 - **Push notifications**: a reminder or timer that comes due reaches the phone through Apple's push service, not only the speaker in my room. Settings has a button that sends a test, so the whole chain can be checked in seconds.
 - **Apple Health sync**: when the app opens it reads the last two weeks of steps, active calories, body weight and workouts from Health and sends a copy to the Pi, so I can ask Nova in my room how far I ran or what I weigh. Read only; the app never writes to Health.
@@ -131,7 +131,9 @@ Nova talks to the Pi at `https://miles.lethanial.com` over HTTPS through a Cloud
 | `/reminders`, `/reminders/{id}` | GET, DELETE | Open reminders and timers |
 | `/lists`, `/lists/{id}/items` | GET | Lists, and one list's items with its purchase history |
 | `/lists/items/{id}/check`, `/lists/items/{id}/uncheck` | POST | Check an item off or put it back, both safe to repeat |
-| `/tasks/today`, `/tasks/{id}/complete` | GET, POST | Today's tasks, and finishing one |
+| `/tasks/overview`, `/tasks` | GET, POST | Today, the next days and the backlog, and adding a task |
+| `/tasks/{id}`, `/tasks/{id}/complete`, `/tasks/{id}/reopen`, `/tasks/{id}/backlog` | PATCH, DELETE, POST | Rename, change the days, delete, finish, reopen, backlog; each write carries an Idempotency-Key |
+| `/tasks/changes/{id}/undo` | POST | Undo the newest change, within 30 minutes |
 | `/auth/device` | POST | A long lived token that can only make the phone's background writes |
 | `/presence/phone` | POST | Home or away, when the geofence is crossed |
 | `/push/register`, `/push/unregister`, `/push/test` | POST | Tell the Pi this phone's push token, forget it at logout, and send a test |
