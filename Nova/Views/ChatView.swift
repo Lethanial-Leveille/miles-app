@@ -12,6 +12,9 @@ struct ChatView: View {
     @AppStorage("autoSendOnStop") private var autoSend = false
 
     @State private var inputText = ""
+    // Set when covering Chat stops the mic, so the stop is not taken for his own and never
+    // auto sends; the words stay in the field as a draft. Consumed by the next stop.
+    @State private var stoppedByCover = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -99,7 +102,10 @@ struct ChatView: View {
         .onChange(of: isVisible) { _, visible in
             guard !visible else { return }
             typing = false
-            if speech.isRecording { speech.stopRecording() }
+            if speech.isRecording {
+                stoppedByCover = true
+                speech.stopRecording()
+            }
         }
         // Keep inputText in sync with the live speech transcript
         .onChange(of: speech.transcript) { _, newValue in
@@ -107,6 +113,10 @@ struct ChatView: View {
         }
         // If auto-send is on, send the moment recording stops
         .onChange(of: speech.isRecording) { _, nowRecording in
+            if !nowRecording && stoppedByCover {
+                stoppedByCover = false
+                return
+            }
             if !nowRecording && autoSend && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 sendMessage()
             }
