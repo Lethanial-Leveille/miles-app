@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(512.00 508.95) scale(586.16 202.57)">
+<stop offset="0" stop-color="#5EE6FF" stop-opacity="0.55"/><stop offset="0.7" stop-color="#5EE6FF" stop-opacity="0"/></radialGradient>
+<filter id="b" x="-50%" y="-600%" width="200%" height="1300%"><feGaussianBlur stdDeviation="54.86"/></filter></defs>
+<ellipse cx="512.00" cy="508.95" rx="414.48" ry="143.24" fill="url(#g)"/>
+<rect x="195.05" y="487.62" width="633.90" height="54.86" rx="27.43" fill="#5EE6FF" fill-opacity="0.9" filter="url(#b)"/>
+</svg>
