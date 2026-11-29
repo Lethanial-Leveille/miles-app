@@ -112,12 +112,12 @@ final class ChatService: ObservableObject {
                     bubble = nil
                     isTyping = true
 
-                case .done(let final, let proposalReceipt):
+                case .done(let final, let proposalReceipt, let link):
                     proposalReceipts[channel] = proposalReceipt
                     // The canonical text, exactly as it went into history, including the lines
                     // the backend adds in code. An empty one is a real answer: not meant for her.
                     let trimmed = final.trimmingCharacters(in: .whitespacesAndNewlines)
-                    _ = write(trimmed, into: bubble)
+                    _ = write(trimmed, into: bubble, link: link)
                     reply = trimmed
                     replyCount += 1
 
@@ -159,7 +159,7 @@ final class ChatService: ObservableObject {
             let reply = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             proposalReceipts[turn.channel] = result.proposalReceipt
             connection = .online
-            messages.append(ChatMessage(role: .nova, text: reply))
+            messages.append(ChatMessage(id: UUID(), role: .nova, text: reply, link: result.link))
             replyCount += 1
             return reply
         } catch {
@@ -172,12 +172,12 @@ final class ChatService: ObservableObject {
     // Puts the reply so far in its own bubble, making it on first use. ChatMessage is a value
     // type, so growing text means replacing the whole element, and reusing the id keeps
     // SwiftUI redrawing that bubble instead of animating in a new one per token.
-    private func write(_ text: String, into existing: UUID?) -> UUID {
+    private func write(_ text: String, into existing: UUID?, link: TaskLink? = nil) -> UUID {
         if let id = existing, let index = messages.firstIndex(where: { $0.id == id }) {
-            messages[index] = ChatMessage(id: id, role: .nova, text: text)
+            messages[index] = ChatMessage(id: id, role: .nova, text: text, link: link)
             return id
         }
-        let message = ChatMessage(role: .nova, text: text)
+        let message = ChatMessage(id: UUID(), role: .nova, text: text, link: link)
         messages.append(message)
         return message.id
     }

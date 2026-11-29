@@ -70,6 +70,11 @@ struct ThreadMessage: View {
                         }
                     }
 
+                if !isUser, let link = message.link {
+                    TaskLinkButton(link: link)
+                        .padding(.top, 2)
+                }
+
                 HStack(spacing: 6) {
                     Text(formattedTime)
                         .novaFont(10, design: .monospaced)

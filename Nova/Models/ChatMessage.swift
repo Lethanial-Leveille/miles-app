@@ -7,6 +7,8 @@ struct ChatMessage: Identifiable {
     let timestamp: Date
     // Said out loud in the room rather than typed here. It is one conversation across both.
     let fromRoom: Bool
+    // A recommendation's verified link, shown as a button under the reply
+    var link: TaskLink? = nil
 
     enum Role {
         case user
@@ -23,12 +25,13 @@ struct ChatMessage: Identifiable {
 
     // Same bubble, new text. A streamed reply rewrites its own element as it grows,
     // and keeping the id is what stops SwiftUI treating each update as a new message.
-    init(id: UUID, role: Role, text: String) {
+    init(id: UUID, role: Role, text: String, link: TaskLink? = nil) {
         self.id        = id
         self.role      = role
         self.text      = text
         self.timestamp = Date()
         self.fromRoom  = false
+        self.link      = link
     }
 
     // Brings a stored history row into the chat, keeping when and where it was said
