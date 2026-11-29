@@ -7,9 +7,8 @@ import Combine
 // afterwards and a calendar question asked out loud can be answered by typing, or the reverse.
 final class TalkSession: ObservableObject {
 
-    enum Phase {
-        case starting, listening, thinking, speaking, waiting, stopped
-    }
+    // Declared on its own (TalkPhase.swift) so pure logic that reads it can be checked alone
+    typealias Phase = TalkPhase
 
     @Published private(set) var phase: Phase = .starting
     // What the microphone is hearing, live
