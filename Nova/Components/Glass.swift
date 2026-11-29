@@ -1,10 +1,10 @@
 import SwiftUI
 
 // Liquid Glass for controls that float over content: the Today and Menu buttons, the Talk and
-// Chat switch, the input bar, round back buttons and the pinned approval card. Real iOS 26
-// system glass only. Content (background, cards, bubbles, rows) stays matte, and the light bar
-// never gets glass. With Reduce Transparency on, the matte colour is used. The app targets iOS 26,
-// so there is no older fallback.
+// Chat switch, the message bar and round back buttons, and nothing else. Real iOS 26 system glass
+// only. Content (background, cards, bubbles, rows) stays matte, the pinned approval card is the
+// solid approval card, and the light bar never gets glass. With Reduce Transparency on, the matte
+// colour is used. The app targets iOS 26, so there is no older fallback.
 
 enum NovaGlass {
     // Matte instead of glass: Reduce Transparency, or the debug switch below
@@ -25,8 +25,6 @@ enum NovaGlass {
 
 private struct GlassSurface<S: Shape>: ViewModifier {
     let shape: S
-    // Cyan only on the selected switch segment and the primary action
-    let tint: Color?
     // What Reduce Transparency shows instead
     let matte: Color
     let interactive: Bool
@@ -37,21 +35,16 @@ private struct GlassSurface<S: Shape>: ViewModifier {
         if NovaGlass.isMatte(reduceTransparency: reduceTransparency) {
             content.background(matte, in: shape)
         } else {
-            content.glassEffect(glass, in: shape)
+            // Never tinted: cyan fill is only for primary actions, which are solid
+            content.glassEffect(.regular.interactive(interactive), in: shape)
         }
-    }
-
-    private var glass: Glass {
-        var glass = Glass.regular
-        if let tint { glass = glass.tint(tint) }
-        return glass.interactive(interactive)
     }
 }
 
 extension View {
-    func novaGlass<S: Shape>(in shape: S, tint: Color? = nil, matte: Color = Theme.surface,
+    func novaGlass<S: Shape>(in shape: S, matte: Color = Theme.surface,
                              interactive: Bool = false) -> some View {
-        modifier(GlassSurface(shape: shape, tint: tint, matte: matte, interactive: interactive))
+        modifier(GlassSurface(shape: shape, matte: matte, interactive: interactive))
     }
 }
 
@@ -70,14 +63,15 @@ struct NovaGlassGroup<Content: View>: View {
     }
 }
 
-// The Talk and Chat switch: two segments on glass, the chosen one on cyan tinted glass that
-// slides across. Each segment is a full 44 point target.
+// The Talk and Chat switch: two segments on a glass track, the chosen one a solid neutral
+// capsule (the selected surface colour, primary text) that slides across. Never cyan. Each
+// segment is a full 44 point target, and the labels stop growing at Theme.Glass.switchMaxTextSize
+// so both keep clear padding at the largest text sizes.
 struct GlassSwitch<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let title: (Option) -> String
 
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let segmentWidth = Theme.Glass.segmentWidth
@@ -93,18 +87,16 @@ struct GlassSwitch<Option: Hashable>: View {
         self.title = title
     }
 
-    private var matte: Bool { NovaGlass.isMatte(reduceTransparency: reduceTransparency) }
     private var index: Int { options.firstIndex(of: selection) ?? 0 }
 
     var body: some View {
         NovaGlassGroup(spacing: gap) {
             ZStack(alignment: .leading) {
-                // The chosen segment. Matte, it is the selected grey from the mockup; on glass it
-                // takes the cyan tint, and its text turns dark to stay readable.
+                // The chosen segment: the selected grey from the mockup, the same on glass and
+                // in the matte fallback
                 Capsule()
-                    .fill(Color.clear)
+                    .fill(Theme.selected)
                     .frame(width: segmentWidth, height: pillHeight)
-                    .novaGlass(in: Capsule(), tint: Theme.accent, matte: Theme.selected)
                     .offset(x: CGFloat(index) * (segmentWidth + gap))
                     .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.switchPill, value: index)
 
@@ -118,7 +110,9 @@ struct GlassSwitch<Option: Hashable>: View {
                                 .novaText(Theme.TypeSize.control, weight: .medium)
                                 .lineLimit(1)
                                 .minimumScaleFactor(Theme.Glass.titleMinScale)
-                                .foregroundStyle(textColor(selected: option == selection))
+                                .allowsTightening(true)
+                                .foregroundStyle(option == selection ? Theme.textPrimary : Theme.textMuted)
+                                .dynamicTypeSize(...Theme.Glass.switchMaxTextSize)
                                 .frame(width: segmentWidth, height: Theme.Size.minTouch)
                                 .contentShape(Rectangle())
                         }
@@ -131,11 +125,6 @@ struct GlassSwitch<Option: Hashable>: View {
             .novaGlass(in: Capsule(), matte: Theme.surface)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
-    }
-
-    private func textColor(selected: Bool) -> Color {
-        guard selected else { return Theme.textMuted }
-        return matte ? Theme.textPrimary : Theme.onAccent
     }
 }
 
