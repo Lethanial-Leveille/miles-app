@@ -6,6 +6,17 @@ import SwiftUI
 // never gets glass. With Reduce Transparency on, or before iOS 26, the matte colour is used.
 
 enum NovaGlass {
+    // System glass exists from iOS 26; before that every glass control is matte
+    static var hasGlass: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
+
+    // Matte instead of glass: Reduce Transparency, an older iOS, or the debug switch below
+    static func isMatte(reduceTransparency: Bool) -> Bool {
+        reduceTransparency || !hasGlass || forcesMatte
+    }
+
     // DEBUG only: -novaMatteGlass draws the Reduce Transparency fallback, for screenshots on a
     // simulator that cannot switch that setting
     static var forcesMatte: Bool {
@@ -28,7 +39,7 @@ private struct GlassSurface<S: Shape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        if reduceTransparency || NovaGlass.forcesMatte {
+        if NovaGlass.isMatte(reduceTransparency: reduceTransparency) {
             content.background(matte, in: shape)
         } else if #available(iOS 26.0, *) {
             content.glassEffect(glass, in: shape)
@@ -81,10 +92,12 @@ struct GlassSwitch<Option: Hashable>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let segmentWidth: CGFloat = 72
-    private let pillHeight: CGFloat = 36
-    private let inset: CGFloat = 4
-    private let gap: CGFloat = 2
+    private let segmentWidth = Theme.Glass.segmentWidth
+    private let pillHeight = Theme.Glass.segmentPill
+    private let inset = Theme.Glass.switchInset
+    private let gap = Theme.Glass.segmentGap
+    // Counts his taps, so the haptic answers a tap and never a change made in code
+    @State private var taps = 0
 
     init(_ options: [Option], selection: Binding<Option>, title: @escaping (Option) -> String) {
         self.options = options
@@ -92,7 +105,7 @@ struct GlassSwitch<Option: Hashable>: View {
         self.title = title
     }
 
-    private var matte: Bool { reduceTransparency || NovaGlass.forcesMatte }
+    private var matte: Bool { NovaGlass.isMatte(reduceTransparency: reduceTransparency) }
     private var index: Int { options.firstIndex(of: selection) ?? 0 }
 
     var body: some View {
@@ -110,12 +123,13 @@ struct GlassSwitch<Option: Hashable>: View {
                 HStack(spacing: gap) {
                     ForEach(options, id: \.self) { option in
                         Button {
+                            if option != selection { taps += 1 }
                             selection = option
                         } label: {
                             Text(title(option))
                                 .novaText(Theme.TypeSize.control, weight: .medium)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                                .minimumScaleFactor(Theme.Glass.titleMinScale)
                                 .foregroundStyle(textColor(selected: option == selection))
                                 .frame(width: segmentWidth, height: Theme.Size.minTouch)
                                 .contentShape(Rectangle())
@@ -128,7 +142,7 @@ struct GlassSwitch<Option: Hashable>: View {
             .padding(.horizontal, inset)
             .novaGlass(in: Capsule(), matte: Theme.surface)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: selection)
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
     }
 
     private func textColor(selected: Bool) -> Color {
@@ -151,14 +165,14 @@ struct GlassInputBar<Content: View>: View {
         HStack(spacing: Theme.Space.buttonGap) {
             content()
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 6)
-        .padding(.vertical, 5)
+        .padding(.leading, Theme.Glass.inputLeading)
+        .padding(.trailing, Theme.Glass.inputTrailing)
+        .padding(.vertical, Theme.Glass.inputVertical)
         .frame(minHeight: Theme.Size.buttonLarge)
         .novaGlass(in: Capsule(), matte: Theme.surface)
         .overlay {
             // The matte bar keeps the mockup's hairline; glass draws its own edge
-            if reduceTransparency || NovaGlass.forcesMatte {
+            if NovaGlass.isMatte(reduceTransparency: reduceTransparency) {
                 Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.Size.hairline)
             }
         }
