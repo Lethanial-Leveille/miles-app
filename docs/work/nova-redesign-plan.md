@@ -61,8 +61,7 @@ Where everything that was a tab goes:
    listening, thinking, speaking, plus the asleep and marker forms. A DEBUG gallery screen shows all
    of them for the screenshots.
    Glass control styles (spec, Liquid Glass section): `GlassRoundIconButton`, `GlassSwitch`
-   (selected segment cyan tinted glass), glass pill for the input bar, glass treatment for the
-   pinned approval card, all real `glassEffect` / `.glass` and `.glassProminent` button styles in a
+   (selected segment neutral, #22272C with primary text), glass pill for the message bar, all real `glassEffect` / `.glass` and `.glassProminent` button styles in a
    `GlassEffectContainer`, each falling back to the matte surface under Reduce Transparency.
 2. **Shell.** `MainTabView` removed. `HomeShell` holds the header (Today, Talk and Chat switch,
    Menu), both screens mounted, and one `NavigationStack` for Menu, Today and sub screens. Opens on
@@ -176,10 +175,13 @@ and moves to `Theme.Talk.endOfSpeech` so both live in one place.
 The haptics list in j gains the soft long press haptic from T5.
 
 Glass (spec addition, Nov 28)
-- Floating controls (Today, Menu, the switch, input bar, round back buttons, pinned approval card)
-  are real iOS 26 glass; content is matte; the light bar never gets glass. Headers and the input bar
-  have no opaque background and content scrolls under them. Cyan tinted glass only on the selected
-  switch segment and the primary action. Reduce Transparency gives the matte surface. Checked in
+- Floating controls (Today, Menu, the switch, the message bar, round back buttons) are real iOS 26
+  glass, and nothing else is; content is matte; the light bar never gets glass. The pinned approval
+  card is the solid approval card and the scroll area is inset above it. Headers and the message bar
+  have no opaque background and content scrolls under them, fading out at both edges so no bright
+  text or cyan shows through. The switch's selected segment is neutral; cyan fill only on primary
+  actions. Largest text: no mid word wraps, button pairs stack, the switch caps its own text size.
+  Light outline SF Symbols only. Reduce Transparency gives the matte surface. Checked in
   every piece with a screenshot of content scrolled under the glass and one with Reduce
   Transparency on.
 
