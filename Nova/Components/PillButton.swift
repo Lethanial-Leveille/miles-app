@@ -51,6 +51,11 @@ private struct PillTitle: View {
                     Text(title)
                         .lineLimit(Theme.Pill.soloTitleLines)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // Measured only, with no line limit, to count the lines a width needs
+                    Text(title)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 oneLine
             }
@@ -70,29 +75,50 @@ private struct PillTitle: View {
     }
 }
 
-// Lays out its second view (the wrapping title) and reports, as its ideal width, the wider of its
-// first view (the longest word alone) and the title's share of a line. ViewThatFits then picks
-// it only where that word fits on a line, so the title can wrap but never inside a word. The
-// first view is measured only.
+// Lays out its second view (the wrapping title) and reports, as its ideal width, the narrowest
+// width at which the title fits in Theme.Pill.soloTitleLines lines, and never narrower than its
+// first view (the longest word alone). ViewThatFits then picks it only where that width is
+// available, so the title wraps at whole words, never inside one, and never needs an ellipsis.
+// The first and third views (the title with no line limit) are measured only.
 private struct WholeWordWrap: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        // Ideally as wide as the longest word, and as a share of the whole title per line
-        let word = subviews[0].sizeThatFits(.unspecified).width
-        let whole = subviews[1].sizeThatFits(.unspecified).width
-        let ideal = max(word, (whole / CGFloat(Theme.Pill.soloTitleLines)).rounded(.up))
-        let width = max(proposal.width ?? ideal, word)
+        guard subviews.count == 3 else { return .zero }
+        let minimal = minimalWidth(subviews)
+        let width = max(proposal.width ?? minimal, minimal)
         let title = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
         return CGSize(width: width, height: title.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
                        cache: inout ()) {
-        guard subviews.count == 2 else { return }
+        guard subviews.count == 3 else { return }
         subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                          proposal: .zero)
+        subviews[2].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
                           proposal: .zero)
         subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
                           proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+
+    // Bisects between the longest word and the whole title on one line for the narrowest width
+    // whose wrapped height stays within the allowed lines
+    private func minimalWidth(_ subviews: Subviews) -> CGFloat {
+        let measure = subviews[2]
+        let word = subviews[0].sizeThatFits(.unspecified).width
+        let whole = measure.sizeThatFits(.unspecified)
+        let lineHeight = whole.height
+        let allowed = lineHeight * (CGFloat(Theme.Pill.soloTitleLines) + 0.5)
+        func fits(_ width: CGFloat) -> Bool {
+            measure.sizeThatFits(ProposedViewSize(width: width, height: nil)).height <= allowed
+        }
+        var low = word
+        var high = max(whole.width, word)
+        if fits(low) { return low.rounded(.up) }
+        for _ in 0..<Theme.Pill.fitSteps where high - low > 0.5 {
+            let mid = (low + high) / 2
+            if fits(mid) { high = mid } else { low = mid }
+        }
+        return high.rounded(.up)
     }
 }
 

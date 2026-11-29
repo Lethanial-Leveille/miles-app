@@ -77,6 +77,8 @@ enum Theme {
         static let control: CGFloat     = 14   // switch segments, small text buttons
         static let caption: CGFloat     = 13
         static let label: CGFloat       = 12   // semibold, uppercase, tracked
+        // How far a small one line label (a swatch name) may shrink rather than break a word
+        static let smallLabelMinScale: CGFloat = 0.5
     }
 
     // Line height as a multiple of the font size, the way the mockups give it
@@ -127,6 +129,8 @@ enum Theme {
         static let titleMinScale: CGFloat     = 0.7
         // A button on its own may wrap its title onto this many lines, at whole words only
         static let soloTitleLines: Int        = 2
+        // How many halvings the search for a title's narrowest wrapping width may take
+        static let fitSteps: Int              = 12
         // From this text size a pair of buttons always stacks, one full width button per row
         static let pairStacksAt: DynamicTypeSize = .accessibility1
         static let pressedOpacity: Double     = 0.8
@@ -153,8 +157,6 @@ enum Theme {
         static let headerTop: CGFloat      = 4
         static let headerBottom: CGFloat   = 8
         static let barBottom: CGFloat      = 8
-        // The fade above a pinned card, where scrolling content softens into the page colour
-        static let pinnedFade: CGFloat     = 24
         // Scroll edge fades: content is clear at a bar's edge and fully shown this far inside the
         // scroll area; the content gets the same margin, so nothing at rest is dimmed
         static let edgeFade: CGFloat       = 32
