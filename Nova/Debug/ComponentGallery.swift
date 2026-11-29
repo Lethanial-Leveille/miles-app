@@ -10,11 +10,25 @@ import UIKit
 // -novaGallerySection type|buttons|cards|bars   opens scrolled to that section
 // -novaGalleryBar ready|listening|thinking|speaking|asleep|marker   shows that one bar alone
 // -novaGalleryLevel 0.7   holds the fake audio level still, for a repeatable frame
-// -novaGallerySection glass   floating glass controls over scrolling matte content
+// -novaGallerySection glass   the floating layout: glass header and message bar, pinned card
+// -novaGalleryScroll 260   opens the glass section scrolled down this far
+// -novaGalleryPinned NO   opens the glass section without the pinned card (Menu toggles it)
+// -novaGallerySection icons   opens at the round buttons
 // -novaMatteGlass   draws glass as its Reduce Transparency fallback
 enum GalleryLaunch {
     static var isRequested: Bool {
         ProcessInfo.processInfo.arguments.contains("-novaGallery")
+    }
+
+    // -novaGalleryScroll 260   opens the glass section scrolled down this far
+    static var scrollOffset: CGFloat? {
+        UserDefaults.standard.string(forKey: "novaGalleryScroll").flatMap(Double.init).map { CGFloat($0) }
+    }
+
+    // -novaGalleryPinned NO   opens the glass section without the pinned card
+    static var showsPinnedCard: Bool {
+        UserDefaults.standard.object(forKey: "novaGalleryPinned") == nil
+            || UserDefaults.standard.bool(forKey: "novaGalleryPinned")
     }
 
     static var section: String? {
@@ -88,60 +102,58 @@ private struct BarStage: View {
     }
 }
 
-// Floating glass controls over matte content that scrolls under them
+// The real floating layout: the glass header (Today, switch, Menu) over matte content that
+// scrolls under it, the solid pinned approval card, and the glass message bar. The scroll area is
+// inset by both bars and fades out at each edge. Tap Menu to pin or unpin the card.
 private struct GlassStage: View {
     enum Mode: Hashable { case talk, chat }
     @State private var mode: Mode = .chat
     @State private var draft = ""
+    @State private var pinned = GalleryLaunch.showsPinnedCard
+    @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
-        ZStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(0..<3, id: \.self) { _ in thread }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 40)
-                .padding(.bottom, 320)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(0..<3, id: \.self) { _ in thread }
             }
-            .scrollIndicators(.hidden)
-
-            VStack(spacing: 0) {
-                NovaGlassGroup {
-                    HStack {
-                        RoundIconButton("calendar", accessibilityLabel: "Today", style: .glass) {}
-                        Spacer()
-                        GlassSwitch([Mode.talk, .chat], selection: $mode) { $0 == .talk ? "Talk" : "Chat" }
-                        Spacer()
-                        RoundIconButton("line.3.horizontal", accessibilityLabel: "Menu", style: .glass) {}
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+        .scrollPosition($position)
+        .onAppear {
+            if let offset = GalleryLaunch.scrollOffset { position.scrollTo(y: offset) }
+        }
+        .novaScrollEdgeFade()
+        .novaHeaderBar {
+            NovaGlassGroup {
+                HStack {
+                    RoundIconButton(.today, accessibilityLabel: "Today", style: .glass) {}
+                    Spacer()
+                    GlassSwitch([Mode.talk, .chat], selection: $mode) { $0 == .talk ? "Talk" : "Chat" }
+                    Spacer()
+                    RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass) {
+                        withAnimation(Theme.Motion.standard) { pinned.toggle() }
                     }
                 }
-                .padding(.horizontal, Theme.Space.margin)
-
-                Spacer()
-
-                VStack(spacing: Theme.Space.gap) {
-                    ApprovalCard(label: "Needs your tap", pinned: true) {
-                        Text("Reminder to Sam's family for tomorrow at 7:30 PM.")
-                            .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
-                            .foregroundStyle(Theme.textPrimary)
-                        HStack(spacing: Theme.Space.buttonGap) {
-                            PillButton("Approve") {}
-                            PillButton("Skip", kind: .secondary) {}
-                        }
-                    }
-                    NovaGlassGroup {
-                        GlassInputBar {
-                            TextField("", text: $draft,
-                                      prompt: Text("Message Nova").foregroundStyle(Theme.textMuted))
-                                .novaText(Theme.TypeSize.body)
-                                .foregroundStyle(Theme.textPrimary)
-                            RoundIconButton("arrow.up", accessibilityLabel: "Send", style: .glassProminent) {}
-                        }
-                    }
+            }
+        }
+        .novaMessageBar(isPinned: pinned) {
+            ApprovalCard(label: "Needs your tap", pinned: true, primary: "Approve", secondary: "Skip",
+                         onPrimary: {}, onSecondary: {}) {
+                Text("Reminder to Sam's family for tomorrow at 7:30 PM.")
+                    .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                    .foregroundStyle(Theme.textPrimary)
+            }
+        } bar: {
+            NovaGlassGroup {
+                GlassInputBar {
+                    TextField("", text: $draft,
+                              prompt: Text("Message Nova").foregroundStyle(Theme.textMuted))
+                        .novaText(Theme.TypeSize.body)
+                        .foregroundStyle(Theme.textPrimary)
+                    RoundIconButton(.send, accessibilityLabel: "Send", style: .prominent) {}
                 }
-                .padding(.horizontal, Theme.Space.margin)
-                .padding(.bottom, 8)
             }
         }
     }
@@ -183,8 +195,9 @@ private struct GlassStage: View {
                     }
                 }
             }
-            HStack(spacing: Theme.Space.buttonGap) {
+            PillButtonPair {
                 PillButton("Approve") {}
+            } second: {
                 PillButton("Skip", kind: .secondary) {}
             }
         }
@@ -216,13 +229,15 @@ private struct GalleryScroll: View {
 
     private var header: some View {
         HStack(spacing: Theme.Space.gap) {
-            RoundIconButton("chevron.left", accessibilityLabel: "Back") {}
+            RoundIconButton(.back, accessibilityLabel: "Back") {}
             Text("Gallery")
                 .novaDisplay(Theme.TypeSize.screenTitle)
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(Theme.Pill.titleMinScale)
             Spacer()
-            RoundIconButton("calendar", accessibilityLabel: "Today") {}
-            RoundIconButton("line.3.horizontal", accessibilityLabel: "Menu") {}
+            RoundIconButton(.today, accessibilityLabel: "Today") {}
+            RoundIconButton(.menu, accessibilityLabel: "Menu") {}
         }
         .padding(.top, 8)
     }
@@ -293,6 +308,8 @@ private struct GalleryScroll: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.border, lineWidth: 1))
                     Text(name)
                         .novaText(11)
+                        .lineLimit(1)
+                        .minimumScaleFactor(Theme.Pill.titleMinScale)
                         .foregroundStyle(Theme.textMuted)
                 }
             }
@@ -304,22 +321,40 @@ private struct GalleryScroll: View {
     private var buttonSection: some View {
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
             SectionLabel("Buttons").padding(.top, 18)
-            HStack(spacing: Theme.Space.buttonGap) {
+            PillButtonPair {
                 PillButton("Approve") {}
+            } second: {
                 PillButton("Skip", kind: .secondary) {}
             }
             PillButton("Send all 3", size: .large) {}
             PillButton("Unlock with Face ID", size: .large) {}
-            HStack(spacing: Theme.Space.buttonGap) {
+            PillButtonPair {
                 PillButton("Sending", kind: .primary) {}.disabled(true)
-                PillButton("Close", kind: .secondary, fillsWidth: false) {}
+            } second: {
+                PillButton("Close", kind: .secondary) {}
             }
+            iconRow.id("icons")
+        }
+    }
+
+    // The round buttons, matte and on glass, with their light outline glyphs
+    private var iconRow: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             HStack(spacing: Theme.Space.gap) {
-                RoundIconButton("calendar", accessibilityLabel: "Today") {}
-                RoundIconButton("line.3.horizontal", accessibilityLabel: "Menu") {}
-                RoundIconButton("chevron.left", accessibilityLabel: "Back") {}
-                RoundIconButton("arrow.up", accessibilityLabel: "Send") {}
+                RoundIconButton(.today, accessibilityLabel: "Today") {}
+                RoundIconButton(.menu, accessibilityLabel: "Menu") {}
+                RoundIconButton(.back, accessibilityLabel: "Back") {}
+                RoundIconButton(.send, accessibilityLabel: "Send", style: .prominent) {}
             }
+            NovaGlassGroup {
+                HStack(spacing: Theme.Space.gap) {
+                    RoundIconButton(.today, accessibilityLabel: "Today", style: .glass) {}
+                    RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass) {}
+                    RoundIconButton(.back, accessibilityLabel: "Back", style: .glass) {}
+                }
+            }
+            .padding(Theme.Space.gap)
+            .background(Theme.accentDim, in: Capsule())
         }
     }
 
@@ -328,17 +363,14 @@ private struct GalleryScroll: View {
     private var cardSection: some View {
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
             SectionLabel("Waiting on you").padding(.top, 18)
-            ApprovalCard(label: "Needs your tap") {
+            ApprovalCard(label: "Needs your tap", primary: "Approve", secondary: "Skip",
+                         onPrimary: {}, onSecondary: {}) {
                 Text("Reminder to Alex's family for tomorrow at 4:15 PM.")
                     .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
                     .foregroundStyle(Theme.textPrimary)
                 Text("Hey Alex, just a reminder that your session is tomorrow at 4:15. Let me know if anything comes up!")
                     .novaText(14, lineHeight: Theme.LineHeight.card)
                     .foregroundStyle(Theme.textMuted)
-                HStack(spacing: Theme.Space.buttonGap) {
-                    PillButton("Approve") {}
-                    PillButton("Skip", kind: .secondary) {}
-                }
             }
 
             SectionLabel("Nova").padding(.top, 10)
