@@ -8,8 +8,8 @@ approved at `2203bbc`. The request intent contract
 (migration 048, below). The task editing contract
 ([tasks-editing-reading-contract.md](work/tasks-editing-reading-contract.md),
 revision 3) adds editing, weekday repeats, the change log, undo and the
-Idempotency-Key header (migration 053, below), and tracks, books and links
-(migration 054, below).
+Idempotency-Key header (migration 052, below), and tracks, books and links
+(migration 053, below).
 
 ## Task object
 
@@ -38,15 +38,15 @@ Idempotency-Key header (migration 053, below), and tracks, books and links
   `track` (`{"id", "name", "kind"}` or null) and `assignment` (stable string
   such as `bible:c1:Acts:3`, `bible_overview:c1:Acts`, `book:12:ch4`,
   `series:7:s4e2`, `simple:5`, null for ordinary tasks) came with migration
-  053. `daily` stays true for every recurring task. A recurring task with
+  052. `daily` stays true for every recurring task. A recurring task with
   `weekdays` is on a day only when that day's ISO weekday (7 is Sunday) is in
   the list; null means every day.
-- Since migration 054, a track task's `title` is computed from its track for
+- Since migration 053, a track task's `title` is computed from its track for
   the day asked about (a done day shows the title logged that day), `track`
   is set, and `assignment` names what the row asks for today (also
   `proverbs:<day of month>` and `series:7` or `series:7:e2` without a
   season). See Tracks below.
-- `link` (migration 054) is `{"url", "kind", "label"}` or null. A `series` or
+- `link` (migration 053) is `{"url", "kind", "label"}` or null. A `series` or
   `simple` track task carries its track's link (kind `youtube` or
   `apple_podcasts`, label "Watch on YouTube" or "Open in Apple Podcasts"); a
   followed playlist links the newest episode not yet logged
@@ -175,7 +175,7 @@ guarded, MILES only delete path (an Evallo or non MILES event is never touched).
 - 409 also for a task that is done or skipped: only a pending task can go to the backlog.
 - 502 when Google fails while removing the block: nothing is changed (day, must do and block id are kept), so a retry is safe.
 
-### Editing routes (migration 053)
+### Editing routes (migration 052)
 
 All need the normal JWT. Errors are checked in this order: 422 body, 404,
 `day_changed`, `skipped`, `not_started`, `assignment_changed`, then the
@@ -214,7 +214,7 @@ not moved keeps the task moved and the block id, `"not_moved"`; a failed read
 is `"unknown"`. Undo of a move uses the same three outcomes. Backlog keeps its
 existing rule (502 and nothing changed).
 
-## Tracks (migration 054)
+## Tracks (migration 053)
 
 A track is a stored routine whose task title is computed: `proverbs`
 ("Proverbs N", N the day of month of the task day), `bible` ("Read <Book>
@@ -242,7 +242,7 @@ most once per task day), so undo and reopen reverse both together.
   types a link: podcast links come from iTunes Search, a video URL is kept
   only when YouTube oEmbed confirms its title.
 
-## Change log and undo (migration 053)
+## Change log and undo (migration 052)
 
 `task_changes` holds one row per user visible write: every mutating tool call
 and every task REST write, in the same transaction as the write for task
