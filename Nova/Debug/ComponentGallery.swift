@@ -309,7 +309,7 @@ private struct GalleryScroll: View {
                     Text(name)
                         .novaText(11)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                        .minimumScaleFactor(Theme.TypeSize.smallLabelMinScale)
                         .foregroundStyle(Theme.textMuted)
                 }
             }
@@ -327,7 +327,8 @@ private struct GalleryScroll: View {
                 PillButton("Skip", kind: .secondary) {}
             }
             PillButton("Send all 3", size: .large) {}
-            // On their own these wrap at whole words at the largest sizes, never inside one
+            // Single buttons. At the largest sizes "Unlock with Face ID" below wraps at whole words;
+            // these two still fit on one line
             PillButton("Yes, cancel it", kind: .secondary) {}
             PillButton("Skip for now", kind: .secondary) {}
             PillButton("Unlock with Face ID", size: .large) {}
