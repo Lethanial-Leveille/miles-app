@@ -44,10 +44,10 @@ extension View {
     }
 
     // The message bar with a card pinned above it while isPinned is true. The pinned card is the
-    // solid approval card, never glass. While it is there the scroll area ends above the card: a
-    // short fade into the page colour sits on top of the card (and is part of the inset, so
-    // nothing at rest is dimmed), and the page colour fills from there to the bottom edge, so
-    // nothing is ever visible behind or below the card.
+    // solid approval card, never glass. While it is there the scroll area ends at the card's top
+    // edge, with the same fade and margin as above the bar alone (from novaScrollEdgeFade), and
+    // the page colour fills from the card's top to the bottom edge, so nothing is ever visible
+    // behind or below the card.
     func novaMessageBar<Pinned: View, Bar: View>(isPinned: Bool,
                                                  @ViewBuilder pinned: () -> Pinned,
                                                  @ViewBuilder bar: () -> Bar) -> some View {
@@ -58,7 +58,6 @@ extension View {
             }
             .padding(.horizontal, Theme.Space.margin)
             .padding(.bottom, Theme.Glass.barBottom)
-            .padding(.top, isPinned ? Theme.Glass.pinnedFade : 0)
             .background(alignment: .top) {
                 if isPinned { PinnedBackdrop() }
             }
@@ -67,19 +66,13 @@ extension View {
     }
 }
 
-// The page colour behind a pinned card and the message bar under it, rising out of a fade in the
-// band just above the card so scrolling content softens before it meets the card's edge
+// The page colour behind a pinned card and the message bar under it, from the card's top edge
 private struct PinnedBackdrop: View {
     var body: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [Theme.background.opacity(0), Theme.background],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: Theme.Glass.pinnedFade)
-            Theme.background
-        }
-        .ignoresSafeArea(edges: .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        Theme.background
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
