@@ -60,6 +60,10 @@ Where everything that was a tab goes:
    `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel` (new style), `LightBar` with ready,
    listening, thinking, speaking, plus the asleep and marker forms. A DEBUG gallery screen shows all
    of them for the screenshots.
+   Glass control styles (spec, Liquid Glass section): `GlassRoundIconButton`, `GlassSwitch`
+   (selected segment cyan tinted glass), glass pill for the input bar, glass treatment for the
+   pinned approval card, all real `glassEffect` / `.glass` and `.glassProminent` button styles in a
+   `GlassEffectContainer`, each falling back to the matte surface under Reduce Transparency.
 2. **Shell.** `MainTabView` removed. `HomeShell` holds the header (Today, Talk and Chat switch,
    Menu), both screens mounted, and one `NavigationStack` for Menu, Today and sub screens. Opens on
    Talk (or Chat if "Talk opens first" is off). Menu and Today built.
@@ -167,6 +171,14 @@ starts and returns to Ready if no words have arrived by then. The 1.2 s end of s
 and moves to `Theme.Talk.endOfSpeech` so both live in one place.
 
 The haptics list in j gains the soft long press haptic from T5.
+
+Glass (spec addition, Nov 28)
+- Floating controls (Today, Menu, the switch, input bar, round back buttons, pinned approval card)
+  are real iOS 26 glass; content is matte; the light bar never gets glass. Headers and the input bar
+  have no opaque background and content scrolls under them. Cyan tinted glass only on the selected
+  switch segment and the primary action. Reduce Transparency gives the matte surface. Checked in
+  every piece with a screenshot of content scrolled under the glass and one with Reduce
+  Transparency on.
 
 Also every piece: Reduce Motion gives crossfades only and no loops; Dynamic Type up to
 accessibility3 without clipping; every touch target at least 44 points; system sheets, alerts and

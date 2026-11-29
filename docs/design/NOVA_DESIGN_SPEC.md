@@ -39,6 +39,14 @@ Icons: SF Symbols, regular or light weight, monochrome. No filled multicolor ico
 
 System parts (sheets, alerts, keyboard) keep the iOS 26 default Liquid Glass look; do not paint over them.
 
+## Liquid Glass on floating controls (added Nov 28)
+
+- Anything that floats over content uses the native iOS 26 glass: `glassEffect` and the system glass button styles, inside a `GlassEffectContainer` where controls sit together. That covers the Today and Menu buttons, the Talk and Chat switch, the chat input bar, round back buttons, and the pinned "Needs your tap" card.
+- Glass is tinted with the cyan accent only for the selected switch segment and the primary action.
+- Content stays matte as specified: background, cards, bubbles, list rows. The light bar stays a solid glowing shape and never gets glass.
+- Content scrolls underneath the glass header and input bar so the glass has something to refract. No opaque header background.
+- Real system material only, never a hand made blur or gradient imitation. With Reduce Transparency on, glass falls back to the matte surface color.
+
 ## The light bar
 
 One object that persists across the app. It is the same bar as the desk enclosure.
