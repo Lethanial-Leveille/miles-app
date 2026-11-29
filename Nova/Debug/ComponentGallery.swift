@@ -309,7 +309,7 @@ private struct GalleryScroll: View {
                     Text(name)
                         .novaText(11)
                         .lineLimit(1)
-                        .minimumScaleFactor(Theme.Pill.titleMinScale)
+                        .minimumScaleFactor(0.5)
                         .foregroundStyle(Theme.textMuted)
                 }
             }
@@ -327,6 +327,9 @@ private struct GalleryScroll: View {
                 PillButton("Skip", kind: .secondary) {}
             }
             PillButton("Send all 3", size: .large) {}
+            // On their own these wrap at whole words at the largest sizes, never inside one
+            PillButton("Yes, cancel it", kind: .secondary) {}
+            PillButton("Skip for now", kind: .secondary) {}
             PillButton("Unlock with Face ID", size: .large) {}
             PillButtonPair {
                 PillButton("Sending", kind: .primary) {}.disabled(true)
