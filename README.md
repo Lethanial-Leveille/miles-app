@@ -26,7 +26,8 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 - **Your week**: seven days of Google Calendar, with events on Nova's own calendar editable in place.
 - **Reminders and timers** with live countdowns and swipe to cancel.
 - **Lists**: every list Nova keeps from "add eggs to my grocery list". Tap an item to check it off and tap it again under BOUGHT to put it back. Adding stays voice only.
-- **Tasks**: today, the next two days and the backlog. Tap a title to rename it, swipe right to finish and left to delete or send to the backlog, with five seconds to undo. Repeating tasks show their days and can be changed or stopped, and a reading or show task carries a button that opens its app or episode. The day starts at 4am, and just after midnight the screen says it is still yesterday.
+- **Navigation**: no tab bar. The home screen has a glass header with a Today button, a Talk and Chat switch, and a Menu button. Talk and Chat stay mounted and crossfade, so Chat keeps its place and your draft. Menu holds the conversation log by day, Approvals, Memory, Lists, Reminders, Sessions and Settings. Every pushed screen has a round back button, and the edge swipe back still follows your finger.
+- **Today**: a week strip (today and the next six days), the schedule for the chosen day (cyan stripe for MILES events you can edit, grey for other calendars), its tasks (one tap finishes or reopens, swipe a task to move it to the backlog), and the backlog, which folds behind one row when it is long. The day starts at 4am, and just after midnight the screen says it is still yesterday.
 - **Home or away**: a geofence around home (Core Location's CLMonitor) tells the Pi when I leave and come back, so Nova can tell an empty apartment from a quiet one. Only "home" or "away" leaves the phone, never coordinates. It runs on a long lived device token that can only report this and Health data, since a login lasts an hour and the phone is in my pocket when it matters.
 - **Push notifications**: a reminder or timer that comes due reaches the phone through Apple's push service, not only the speaker in my room. Settings has a button that sends a test, so the whole chain can be checked in seconds.
 - **Apple Health sync**: when the app opens it reads the last two weeks of steps, active calories, body weight and workouts from Health and sends a copy to the Pi, so I can ask Nova in my room how far I ran or what I weigh. Read only; the app never writes to Health.
@@ -92,23 +93,21 @@ VoicePlayer starts on the first chunk of the mp3 instead of waiting for the whol
 NovaApp
    └─> AuthManager (@StateObject, injected as environmentObject)
           ├─ LoginView (when !isAuthenticated)
-          └─ MainTabView (when isAuthenticated)
-                 ├─ ChatView (streamed chat, speech input)
-                 │      └─ TalkView (full screen Talk Mode)
-                 ├─ HistoryView (grouped by day, search)
-                 └─ SettingsView
-                        ├─ SystemView (diagnostics)
-                        ├─ MemoriesView → MemoryDetailView
-                        ├─ CalendarView (your week)
-                        ├─ RemindersView
-                        ├─ TasksView (today)
-                        ├─ ListsView → ListDetailView
-                        ├─ Notifications (send a test push)
-                        ├─ Home (set where home is, see home or away)
-                        ├─ Apple Health (connect and sync)
-                        ├─ Voice settings (auto send toggle)
-                        ├─ About
-                        └─ Logout
+          └─ HomeShell (when isAuthenticated). No tabs.
+                 ├─ header: Today button, Talk and Chat switch, Menu button
+                 ├─ Talk and Chat, both always mounted, crossfading
+                 │      ├─ TalkHome (light bar, greeting; a tap opens TalkView)
+                 │      └─ ChatView (streamed chat, speech input)
+                 └─ one NavigationStack for everything pushed
+                        ├─ TodayView (week strip, schedule, tasks) → CalendarView (whole week)
+                        └─ MenuView
+                               ├─ Chats: one row per day → DayLogView, HistoryView (search)
+                               ├─ ApprovalsView, MemoriesView → MemoryDetailView
+                               ├─ ListsView → ListDetailView, RemindersView
+                               ├─ SessionsListView → SessionView
+                               └─ SettingsView
+                                      ├─ SystemView (diagnostics)
+                                      └─ Notifications, Home, Apple Health, Voice, About, Logout
 ```
 
 ### Backend Communication
@@ -131,9 +130,7 @@ Nova talks to the Pi at `https://miles.lethanial.com` over HTTPS through a Cloud
 | `/reminders`, `/reminders/{id}` | GET, DELETE | Open reminders and timers |
 | `/lists`, `/lists/{id}/items` | GET | Lists, and one list's items with its purchase history |
 | `/lists/items/{id}/check`, `/lists/items/{id}/uncheck` | POST | Check an item off or put it back, both safe to repeat |
-| `/tasks/overview`, `/tasks` | GET, POST | Today, the next days and the backlog, and adding a task |
-| `/tasks/{id}`, `/tasks/{id}/complete`, `/tasks/{id}/reopen`, `/tasks/{id}/backlog` | PATCH, DELETE, POST | Rename, change the days, delete, finish, reopen, backlog; each write carries an Idempotency-Key |
-| `/tasks/changes/{id}/undo` | POST | Undo the newest change, within 30 minutes |
+| `/tasks/today`, `/tasks/{id}/complete` | GET, POST | Today's tasks, and finishing one |
 | `/auth/device` | POST | A long lived token that can only make the phone's background writes |
 | `/presence/phone` | POST | Home or away, when the geofence is crossed |
 | `/push/register`, `/push/unregister`, `/push/test` | POST | Tell the Pi this phone's push token, forget it at logout, and send a test |
@@ -160,6 +157,10 @@ The app icon is a custom voice waveform mark (six bars on pure black), and the s
 
 ---
 
+### Fixtures (debug builds only)
+
+Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`. None of this code exists in a Release build.
+
 ## Project Structure
 
 ```
@@ -169,8 +170,13 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │
 ├── Views/
 │   ├── LoginView.swift        # Animated waveform, Face ID, password
-│   ├── MainTabView.swift      # Chat, History, Settings
-│   ├── ChatView.swift         # Streamed chat, composer, mic, Talk Mode button
+│   ├── HomeShell.swift        # The root: header, Talk and Chat, the one NavigationStack
+│   ├── TalkHome.swift         # Talk side for now: bar, greeting, tap opens Talk Mode
+│   ├── MenuView.swift         # Chats by day, then Approvals, Memory, Lists and the rest
+│   ├── TodayView.swift        # Week strip, schedule, tasks, Add a task
+│   ├── DayLogView.swift       # One day of the conversation log
+│   ├── NewTaskSheet.swift     # Add a task
+│   ├── ChatView.swift         # Streamed chat, composer, mic
 │   ├── TalkView.swift         # Full screen Talk Mode
 │   ├── HistoryView.swift      # Grouped by day, search
 │   ├── SettingsView.swift     # Entry point for every screen below
@@ -179,7 +185,6 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── MemoryDetailView.swift # One memory and its wording history
 │   ├── CalendarView.swift     # Your week, event editor
 │   ├── RemindersView.swift    # Reminders and live timers
-│   ├── TasksView.swift        # Today's tasks, two taps to finish
 │   └── ListsView.swift        # Every list, and one list to check off
 │
 ├── Components/
@@ -200,7 +205,8 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │
 ├── Fonts/                     # Space Grotesk and Inter, with their OFL licences
 ├── Debug/
-│   └── ComponentGallery.swift # Debug builds only, behind -novaGallery
+│   ├── ComponentGallery.swift # Debug builds only, behind -novaGallery
+│   └── Fixtures.swift         # Debug builds only, behind -novaFixtures
 │
 ├── Services/
 │   ├── APIService.swift       # Every route, SSE parsing, 401 handling
