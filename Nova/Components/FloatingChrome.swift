@@ -27,6 +27,15 @@ extension View {
             .mask { ScrollEdgeMask() }
     }
 
+    // The same fade for a screen that wants its first row close under the header: a small top
+    // margin, and the top ramp driven by how far the content has scrolled. At rest nothing is
+    // dimmed (the content sits clear of the header); as it scrolls toward the header the ramp
+    // fades in over Theme.Glass.edgeFade points of scrolling, so content leaving under the glass
+    // is always clear by the time it reaches the bar's edge.
+    func novaScrollEdgeFade(topMargin: CGFloat) -> some View {
+        modifier(ScrollDrivenTopFade(topMargin: topMargin))
+    }
+
     // The header: Today, the switch and Menu, or a back button and title
     func novaHeaderBar<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
         safeAreaBar(edge: .top, spacing: 0) {
@@ -66,6 +75,24 @@ extension View {
     }
 }
 
+private struct ScrollDrivenTopFade: ViewModifier {
+    let topMargin: CGFloat
+    // How far the content has scrolled from rest, in points
+    @State private var scrolled: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, topMargin, for: .scrollContent)
+            .contentMargins(.bottom, Theme.Glass.edgeFade, for: .scrollContent)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, new in
+                scrolled = new
+            }
+            .mask { ScrollEdgeMask(topFade: min(scrolled / Theme.Glass.edgeFade, 1)) }
+    }
+}
+
 // The page colour behind a pinned card and the message bar under it, from the card's top edge
 private struct PinnedBackdrop: View {
     var body: some View {
@@ -79,6 +106,9 @@ private struct PinnedBackdrop: View {
 // Clear behind the bars, opaque over the visible scroll area, with a ramp inside each end. Reads the bars' heights from the safe area, then draws over the whole height,
 // bars included.
 private struct ScrollEdgeMask: View {
+    // 1 fades content to clear at the header's edge (the usual); 0 leaves it fully shown there
+    var topFade: CGFloat = 1
+
     var body: some View {
         GeometryReader { outer in
             let top = outer.safeAreaInsets.top
@@ -103,6 +133,7 @@ private struct ScrollEdgeMask: View {
         return [
             .init(color: .clear, location: 0),
             .init(color: .clear, location: at(top)),
+            .init(color: .black.opacity(1 - topFade), location: at(top)),
             .init(color: .black, location: at(top + fade)),
             .init(color: .black, location: at(height - bottom - fade)),
             .init(color: .clear, location: at(height - bottom)),

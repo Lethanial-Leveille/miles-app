@@ -195,6 +195,10 @@ enum Theme {
         // Scroll edge fades: content is clear at a bar's edge and fully shown this far inside the
         // scroll area; the content gets the same margin, so nothing at rest is dimmed
         static let edgeFade: CGFloat       = 32
+        // A screen whose first row should sit close under its header (Today) gets this small top
+        // margin instead; its top fade then ramps in with the scroll, from nothing at rest to
+        // full over edgeFade points of scrolling, so nothing is dimmed at rest
+        static let todayTopMargin: CGFloat = 8
     }
 
     // Glyphs on the round buttons: light outline, as drawn in the mockups
