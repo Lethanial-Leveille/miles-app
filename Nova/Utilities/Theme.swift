@@ -138,6 +138,41 @@ enum Theme {
         static let disabledOpacity: Double    = 0.4
     }
 
+    // Rows and blocks on Menu and Today, from More2 and Today2
+    enum Rows {
+        // A Menu row inside a card group, with its title and caption
+        static let menu: CGFloat           = 60
+        static let separatorInset: CGFloat = 16
+        static let chevron: CGFloat        = 18
+        static let chevronStroke: CGFloat  = 1.5
+        // The week strip: one cell a day
+        static let weekCell: CGFloat       = 60
+        static let weekRadius: CGFloat     = 16
+        static let weekGap: CGFloat        = 4
+        // The strip stops growing its text here, so seven cells always fit across the screen
+        static let weekMaxTextSize: DynamicTypeSize = .xxxLarge
+        // A schedule block: the time column, then a card with a stripe down its edge
+        static let timeColumn: CGFloat     = 58
+        static let timeGap: CGFloat        = 14
+        static let eventRadius: CGFloat    = 16
+        static let eventPadding: CGFloat   = 14
+        static let eventPaddingV: CGFloat  = 12
+        static let stripe: CGFloat         = 4
+        static let stripeRadius: CGFloat   = 2
+        // A task row and its circle
+        static let task: CGFloat           = 48
+        static let taskCircle: CGFloat     = 24
+        static let taskRing: CGFloat       = 1.5
+        static let taskGap: CGFloat        = 14
+        static let taskCheck: CGFloat      = 14
+        // The week strip sits this far under the title row
+        static let stripTop: CGFloat       = 20
+        // A shaped placeholder row on the first load of a launch
+        static let placeholderRows         = 3
+        static let placeholderLine: CGFloat = 14
+        static let placeholderOpacity: Double = 0.7
+    }
+
     // Glass controls floating over content
     enum Glass {
         // The Talk and Chat switch
