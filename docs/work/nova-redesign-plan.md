@@ -82,10 +82,9 @@ Composer steps; he assembles the `.icon` file while piece 2 is built, and wiring
 ## 4. Motion and feel (acceptance criteria for every piece)
 
 Shared values live in `Theme.Motion` and nowhere else: `quick` (spring, response 0.25, damping 0.9),
-`standard` (spring 0.4, 0.86), `slow` (spring 0.6, 0.9), `bar` (the travel: the spec's 650 ms
-cubic bezier .3 .8 .3 1 expressed as a spring of matching settle time, so it stays interruptible),
-and the loop periods from the spec (ready 4 s, thinking 1.1 s). A grep check fails the piece if a
-view file contains a literal `duration:` or `.spring(` outside Theme.
+`standard` (spring 0.4, 0.86), `slow` (spring 0.6, 0.9), `bar` (the travel: the spec's 650 ms timing curve .3 .8 .3 1, see 7.7), and the loop periods from the spec (ready 4 s, thinking 1.1 s). A grep check fails the piece if a
+view file it adds or restyles contains a literal `duration:` or `.spring(` outside Theme. Old views
+keep their literals until the piece that restyles them (Talk and Chat in 3, Login in 5, the rest in 4).
 
 Continuity
 - a. One light bar for the whole session: a single `LightBar` overlay owned by the root, positioned
