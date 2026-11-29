@@ -75,6 +75,10 @@ Where everything that was a tab goes:
    `background` (graphite gradient), `glow` (the radial cyan glow), `bar` (the lit bar), each a
    1024 px PNG or SVG, plus exact Icon Composer steps.
 
+Order (changed Nov 28): 1, then 6, then 2, 3, 4, 5. Piece 6 delivers the layer files and the Icon
+Composer steps; he assembles the `.icon` file while piece 2 is built, and wiring his finished
+`.icon` into the target happens as a short follow up once he hands it back.
+
 ## 4. Motion and feel (acceptance criteria for every piece)
 
 Shared values live in `Theme.Motion` and nowhere else: `quick` (spring, response 0.25, damping 0.9),
