@@ -40,7 +40,7 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 
 | Layer | Technology |
 |-------|-----------|
-| UI Framework | SwiftUI (iOS 17.6+) |
+| UI Framework | SwiftUI (iOS 26+) |
 | Concurrency | Swift async/await, MainActor by default |
 | Networking | URLSession, with `bytes(for:)` for Server Sent Events |
 | Auth | JWT (HS256, 60 minute tokens renewed through `/auth/refresh`), iOS Keychain Services |

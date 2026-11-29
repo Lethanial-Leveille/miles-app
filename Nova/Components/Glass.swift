@@ -3,18 +3,13 @@ import SwiftUI
 // Liquid Glass for controls that float over content: the Today and Menu buttons, the Talk and
 // Chat switch, the input bar, round back buttons and the pinned approval card. Real iOS 26
 // system glass only. Content (background, cards, bubbles, rows) stays matte, and the light bar
-// never gets glass. With Reduce Transparency on, or before iOS 26, the matte colour is used.
+// never gets glass. With Reduce Transparency on, the matte colour is used. The app targets iOS 26,
+// so there is no older fallback.
 
 enum NovaGlass {
-    // System glass exists from iOS 26; before that every glass control is matte
-    static var hasGlass: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
-    }
-
-    // Matte instead of glass: Reduce Transparency, an older iOS, or the debug switch below
+    // Matte instead of glass: Reduce Transparency, or the debug switch below
     static func isMatte(reduceTransparency: Bool) -> Bool {
-        reduceTransparency || !hasGlass || forcesMatte
+        reduceTransparency || forcesMatte
     }
 
     // DEBUG only: -novaMatteGlass draws the Reduce Transparency fallback, for screenshots on a
@@ -41,14 +36,11 @@ private struct GlassSurface<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         if NovaGlass.isMatte(reduceTransparency: reduceTransparency) {
             content.background(matte, in: shape)
-        } else if #available(iOS 26.0, *) {
-            content.glassEffect(glass, in: shape)
         } else {
-            content.background(matte, in: shape)
+            content.glassEffect(glass, in: shape)
         }
     }
 
-    @available(iOS 26.0, *)
     private var glass: Glass {
         var glass = Glass.regular
         if let tint { glass = glass.tint(tint) }
@@ -74,11 +66,7 @@ struct NovaGlassGroup<Content: View>: View {
     }
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content() }
-        } else {
-            content()
-        }
+        GlassEffectContainer(spacing: spacing) { content() }
     }
 }
 
