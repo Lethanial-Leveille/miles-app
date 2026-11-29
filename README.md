@@ -149,10 +149,10 @@ Nova is moving to design direction D (`docs/design/NOVA_DESIGN_SPEC.md`). Every 
 - **One cyan.** Accent `#5EE6FF` on graphite `#0A0C0E`, with surfaces `#15181B` and `#1B2024`. Done is cyan too. A failure is said in words beside a warning triangle in primary text, never in red or green.
 - **Type.** Space Grotesk Medium for the wordmark, the Talk line and screen titles; Inter for everything else. Both are bundled under `Nova/Fonts` with their OFL licences, and both scale with Dynamic Type.
 - **The light bar.** One lit line is Nova: it breathes when ready, follows his voice while listening, carries a travelling light while she thinks, and pulses with her voice while she speaks. It sleeps before Face ID and becomes a small marker beside her messages in Chat.
-- **Glass on floating controls only.** Header buttons, the Talk and Chat switch, the input bar and a pinned approval card use the system iOS 26 glass. Content stays matte. Reduce Transparency gives the matte surface instead.
+- **Glass on floating controls only.** The Today and Menu buttons, the Talk and Chat switch, the message bar and round back buttons use the system iOS 26 glass, and nothing else does. The switch's selected segment is neutral (#22272C, primary text), never cyan; cyan fill is only for primary actions such as Approve and Send. The pinned "Needs your tap" card is the solid approval card, never glass, and the scroll area ends above it. Content stays matte, scrolls under the glass header and message bar (system `safeAreaBar` with the soft scroll edge effect) and fades out as it nears either one (`novaScrollEdgeFade`), so no bright text or cyan shows through. Round buttons use light outline glyphs. Reduce Transparency gives the matte surface instead.
 - **Motion.** Springs and named timings from `Theme.Motion`. With Reduce Motion on, nothing loops and every change is a crossfade.
 
-Shared pieces live in `Nova/Components`: `PillButton`, `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel`, `LightBar`, and the glass controls in `Glass.swift`. A debug build launched with `-novaGallery` shows all of them with made up text and no network. Further debug arguments open a section (`-novaGallerySection type`, `buttons`, `cards`, `bars` or `glass`), show one bar state alone (`-novaGalleryBar listening`), hold the fake level still (`-novaGalleryLevel 0.7`) and draw glass as its Reduce Transparency fallback (`-novaMatteGlass`). The header of `Nova/Debug/ComponentGallery.swift` lists them too. Screens not yet restyled use the old names in `Theme.swift`, which now point into this palette.
+Shared pieces live in `Nova/Components`: `PillButton`, `PillButtonPair`, `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel`, `LightBar`, and the glass controls in `Glass.swift`. A debug build launched with `-novaGallery` shows all of them with made up text and no network. Further debug arguments open a section (`-novaGallerySection type`, `buttons`, `icons`, `cards`, `bars` or `glass`), show one bar state alone (`-novaGalleryBar listening`), hold the fake level still (`-novaGalleryLevel 0.7`), open the glass layout scrolled (`-novaGalleryScroll 300`) or without its pinned card (`-novaGalleryPinned NO`), and draw glass as its Reduce Transparency fallback (`-novaMatteGlass`). The header of `Nova/Debug/ComponentGallery.swift` lists them too. Screens not yet restyled use the old names in `Theme.swift`, which now point into this palette.
 
 A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally.
 
@@ -194,6 +194,7 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── Card.swift             # Card and ApprovalCard
 │   ├── RoundIconButton.swift  # The 44 point round header button
 │   ├── Glass.swift            # Glass for floating controls, GlassSwitch, GlassInputBar
+│   ├── FloatingChrome.swift   # Header and message bar layout, pinned card, scroll edge fades
 │   ├── LightBar.swift         # The light bar in every state
 │   └── LightBarState.swift    # Its states, and Talk's phase mapped onto them
 │
