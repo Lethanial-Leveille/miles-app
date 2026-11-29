@@ -24,13 +24,18 @@ struct SectionLabel: View {
         if legacyPadding {
             label
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 6)
+                .padding(.horizontal, Self.legacyHorizontal)
+                .padding(.top, Self.legacyTop)
+                .padding(.bottom, Self.legacyBottom)
         } else {
             label
         }
     }
+
+    // The spacing the older screens were laid out around; they go when those screens are restyled
+    private static let legacyHorizontal: CGFloat = 20
+    private static let legacyTop: CGFloat = 24
+    private static let legacyBottom: CGFloat = 6
 
     private var label: some View {
         Text(title)

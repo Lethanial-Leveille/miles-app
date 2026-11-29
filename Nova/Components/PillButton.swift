@@ -25,7 +25,7 @@ struct PillButton: View {
         Button(action: action) {
             Text(title)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: fillsWidth ? .infinity : nil)
+                .frame(minWidth: Theme.Size.minTouch, maxWidth: fillsWidth ? .infinity : nil)
         }
         .buttonStyle(PillButtonStyle(kind: kind, size: size))
     }
@@ -54,8 +54,8 @@ struct PillButtonStyle: ButtonStyle {
                 .novaText(size == .large ? Theme.TypeSize.buttonLarge : Theme.TypeSize.button,
                           weight: kind == .primary ? .semibold : .regular)
                 .foregroundStyle(kind == .primary ? Theme.onAccent : Theme.textPrimary)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Theme.Pill.horizontalPadding)
+                .padding(.vertical, Theme.Pill.verticalPadding)
                 .frame(minHeight: size == .large ? Theme.Size.buttonLarge : Theme.Size.button)
                 .background {
                     if kind == .primary {
@@ -65,8 +65,9 @@ struct PillButtonStyle: ButtonStyle {
                     }
                 }
                 .contentShape(Capsule())
-                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+                .opacity(isEnabled ? (configuration.isPressed ? Theme.Pill.pressedOpacity : 1)
+                                   : Theme.Pill.disabledOpacity)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? Theme.Pill.pressedScale : 1)
                 .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.press,
                            value: configuration.isPressed)
         }
