@@ -3,7 +3,7 @@ import SwiftUI
 // Where every pushed screen can be reached from. One NavigationStack holds Menu, Today and every
 // screen under them, so the edge swipe follows the finger on all of them.
 enum ShellRoute: Hashable {
-    case menu, today, calendar, approvals, memory, lists, reminders, sessions, settings, history
+    case menu, today, calendar, system, approvals, memory, lists, reminders, sessions, settings, history
     // One day of the conversation log, by DaySection.key
     case day(Double)
 }
@@ -57,13 +57,13 @@ struct HomeShell: View {
             ZStack {
                 Theme.background.ignoresSafeArea()
 
-                TalkHome(isVisible: mode == .talk, isBusy: chat.isResponding) { talking = true }
+                TalkHome(isVisible: mode == .talk && !covered, isBusy: chat.isResponding) { talking = true }
                     .opacity(mode == .talk ? 1 : 0)
                     .animation(fade(reveals: mode == .talk, delayed: Theme.Motion.talkReveal), value: mode)
                     .allowsHitTesting(mode == .talk)
                     .accessibilityHidden(mode != .talk)
 
-                ChatView(service: chat, isVisible: mode == .chat)
+                ChatView(service: chat, isVisible: mode == .chat && !covered)
                     .opacity(mode == .chat ? 1 : 0)
                     .animation(fade(reveals: mode == .chat, delayed: Theme.Motion.chatReveal), value: mode)
                     .allowsHitTesting(mode == .chat)
@@ -71,9 +71,11 @@ struct HomeShell: View {
             }
             .novaHeaderBar { header }
             .toolbar(.hidden, for: .navigationBar)
+            .background(NavigationSwipeBackHook())
             .navigationDestination(for: ShellRoute.self) { route in
                 destination(route)
                     .toolbar(.hidden, for: .navigationBar)
+                    .background(NavigationSwipeBackHook())
             }
         }
         .environmentObject(chat)
@@ -130,6 +132,10 @@ struct HomeShell: View {
         return reveals ? delayed : Theme.Motion.contentHide
     }
 
+    // Menu, Today, a pushed screen or Talk Mode is over the home screen. Chat's mic and keyboard
+    // are put away then, the draft stays, and Talk's bar stops its loop.
+    private var covered: Bool { !path.isEmpty || talking }
+
     private func show(_ route: ShellRoute) {
         // A keyboard left open in Chat would sit over the screen being pushed
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
@@ -145,6 +151,7 @@ struct HomeShell: View {
         case .menu:      MenuView()
         case .today:     TodayView()
         case .calendar:  CalendarView()
+        case .system:    SystemView()
         case .approvals: ApprovalsView()
         case .memory:    MemoriesView()
         case .lists:     ListsView()

@@ -16,6 +16,11 @@ struct MenuView: View {
                     SectionLabel("Chats")
                     chats
 
+                    // Always there, whatever state the days are in
+                    CardGroup {
+                        row("Search all messages", "Every message, with search", .history)
+                    }
+
                     SectionLabel("Nova")
                         .padding(.top, Theme.Space.gap)
                     CardGroup {
@@ -95,7 +100,6 @@ struct MenuView: View {
                         }
                         .buttonStyle(MenuRowStyle())
                     }
-                    row("Search all messages", "Every message, with search", .history)
                 }
                 .animation(Theme.Motion.standard, value: sections.count)
             }

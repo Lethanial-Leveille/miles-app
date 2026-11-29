@@ -58,42 +58,29 @@ struct SettingsView: View {
 
                     sectionLabel("SYSTEM")
                     systemStatusRow
-                    NavigationLink {
-                        SystemView()
-                    } label: {
+                    NavigationLink(value: ShellRoute.system) {
                         navRow(icon: "cpu", label: "DIAGNOSTICS", detail: "Services, uptime, temperature, latency")
                     }
 
                     sectionLabel("MEMORY BANK")
-                    NavigationLink {
-                        MemoriesView()
-                            .toolbar(.hidden, for: .navigationBar)
-                    } label: {
+                    NavigationLink(value: ShellRoute.memory) {
                         navRow(icon: "brain", label: "MEMORIES", detail: memoriesDetail)
                     }
 
                     sectionLabel("APPROVALS")
-                    NavigationLink {
-                        ApprovalsView()
-                    } label: {
+                    NavigationLink(value: ShellRoute.approvals) {
                         navRow(icon: "checkmark.shield", label: "WAITING ON YOU",
                                detail: "Texts and Evallo edits the Mac will do only if you approve")
                     }
 
                     sectionLabel("PLANNING")
-                    NavigationLink {
-                        CalendarView()
-                    } label: {
+                    NavigationLink(value: ShellRoute.calendar) {
                         navRow(icon: "calendar", label: "YOUR WEEK", detail: "Every calendar, with edits on MILES")
                     }
-                    NavigationLink {
-                        RemindersView()
-                    } label: {
+                    NavigationLink(value: ShellRoute.reminders) {
                         navRow(icon: "timer", label: "REMINDERS AND TIMERS", detail: remindersDetail)
                     }
-                    NavigationLink {
-                        ListsView()
-                    } label: {
+                    NavigationLink(value: ShellRoute.lists) {
                         navRow(icon: "checklist", label: "LISTS", detail: listsDetail)
                     }
 
