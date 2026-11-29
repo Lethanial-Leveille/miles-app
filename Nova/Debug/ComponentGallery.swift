@@ -9,6 +9,8 @@ import UIKit
 // -novaGallerySection type|buttons|cards|bars   opens scrolled to that section
 // -novaGalleryBar ready|listening|thinking|speaking|asleep|marker   shows that one bar alone
 // -novaGalleryLevel 0.7   holds the fake audio level still, for a repeatable frame
+// -novaGallerySection glass   floating glass controls over scrolling matte content
+// -novaMatteGlass   draws glass as its Reduce Transparency fallback
 enum GalleryLaunch {
     static var isRequested: Bool {
         ProcessInfo.processInfo.arguments.contains("-novaGallery")
@@ -41,6 +43,8 @@ struct ComponentGallery: View {
         Group {
             if let pinned = GalleryLaunch.pinnedBar {
                 BarStage(state: pinned)
+            } else if GalleryLaunch.section == "glass" {
+                GlassStage()
             } else {
                 GalleryScroll()
             }
@@ -80,6 +84,109 @@ private struct BarStage: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+// Floating glass controls over matte content that scrolls under them
+private struct GlassStage: View {
+    enum Mode: Hashable { case talk, chat }
+    @State private var mode: Mode = .chat
+    @State private var draft = ""
+
+    var body: some View {
+        ZStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(0..<3, id: \.self) { _ in thread }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 40)
+                .padding(.bottom, 320)
+            }
+            .scrollIndicators(.hidden)
+
+            VStack(spacing: 0) {
+                NovaGlassGroup {
+                    HStack {
+                        RoundIconButton("calendar", accessibilityLabel: "Today", style: .glass) {}
+                        Spacer()
+                        GlassSwitch([Mode.talk, .chat], selection: $mode) { $0 == .talk ? "Talk" : "Chat" }
+                        Spacer()
+                        RoundIconButton("line.3.horizontal", accessibilityLabel: "Menu", style: .glass) {}
+                    }
+                }
+                .padding(.horizontal, Theme.Space.margin)
+
+                Spacer()
+
+                VStack(spacing: Theme.Space.gap) {
+                    ApprovalCard(label: "Needs your tap", pinned: true) {
+                        Text("Reminder to Sam's family for tomorrow at 7:30 PM.")
+                            .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                            .foregroundStyle(Theme.textPrimary)
+                        HStack(spacing: Theme.Space.buttonGap) {
+                            PillButton("Approve") {}
+                            PillButton("Skip", kind: .secondary) {}
+                        }
+                    }
+                    NovaGlassGroup {
+                        GlassInputBar {
+                            TextField("", text: $draft,
+                                      prompt: Text("Message Nova").foregroundStyle(Theme.textMuted))
+                                .novaText(Theme.TypeSize.body)
+                                .foregroundStyle(Theme.textPrimary)
+                            RoundIconButton("arrow.up", accessibilityLabel: "Send", style: .glassProminent) {}
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.Space.margin)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    // Made up conversation, bright enough in places for the glass to bend
+    private var thread: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Today, 6:13 PM")
+                .novaText(Theme.TypeSize.label)
+                .foregroundStyle(Theme.textMuted)
+                .frame(maxWidth: .infinity)
+            Text("What's on my list today?")
+                .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Theme.surfaceRaised,
+                            in: UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.bubble,
+                                                       bottomLeadingRadius: Theme.Radius.bubble,
+                                                       bottomTrailingRadius: Theme.Radius.bubbleTail,
+                                                       topTrailingRadius: Theme.Radius.bubble))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(alignment: .top, spacing: Theme.Space.gap) {
+                LightBar(state: .marker).padding(.top, 9)
+                Text("Three things left: Reading, Stretching, and Water the cactus. Reading is skipped for today.")
+                    .novaBody()
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel("Schedule")
+                    HStack(spacing: 12) {
+                        Capsule().fill(Theme.accent).frame(width: 4, height: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Session with Alex").novaText(Theme.TypeSize.body)
+                                .foregroundStyle(Theme.textPrimary)
+                            Text("90 min on Zoom").novaCaption().foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: Theme.Space.buttonGap) {
+                PillButton("Approve") {}
+                PillButton("Skip", kind: .secondary) {}
+            }
+        }
     }
 }
 
