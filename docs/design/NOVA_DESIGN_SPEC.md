@@ -46,7 +46,7 @@ System parts (sheets, alerts, keyboard) keep the iOS 26 default Liquid Glass loo
 - The pinned "Needs your tap" card is never glass. It is the solid approval card from the tokens. The scroll area ends above it (inset by the card's height), so nothing is ever visible behind or below it.
 - Content approaching the message bar or the header fades out, the way the system does at a scroll edge, so no bright text or cyan smears show through the glass and nothing sits half hidden against the switch. The first item in a list starts below the header.
 - At the largest text sizes no label wraps mid word. Button pairs such as Approve and Skip stack vertically when they no longer fit side by side. The switch keeps clear padding around both labels and caps its own text size if needed.
-- Icons are light outline SF Symbols, as in the mockups: an outline calendar for Today and a staggered three line menu glyph, never filled glyphs.
+- Icons are light outline glyphs: SF Symbols, or drawn from the mockup SVG where no symbol matches (calendar, menu), as in the mockups: an outline calendar for Today and a staggered three line menu glyph, never filled glyphs.
 - Content stays matte as specified: background, cards, bubbles, list rows. The light bar stays a solid glowing shape and never gets glass.
 - Content scrolls underneath the glass header and input bar so the glass has something to refract. No opaque header background.
 - Real system material only, never a hand made blur or gradient imitation. With Reduce Transparency on, glass falls back to the matte surface color.
