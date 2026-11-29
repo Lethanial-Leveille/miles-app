@@ -21,5 +21,12 @@
 		<string>kindle</string>
 		<string>libby</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>SpaceGrotesk-Medium.ttf</string>
+		<string>Inter-Regular.ttf</string>
+		<string>Inter-Medium.ttf</string>
+		<string>Inter-SemiBold.ttf</string>
+	</array>
 </dict>
 </plist>
