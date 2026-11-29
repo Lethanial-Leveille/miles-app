@@ -26,6 +26,12 @@ struct Session: Codable, Identifiable, Equatable {
         type.replacingOccurrences(of: "_", with: " ").uppercased()
     }
 
+    // "nightly_review" reads as "Nightly review" in a screen title
+    var typeTitle: String {
+        let words = type.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     var created: Date? { SessionTime.parse(createdAt) }
     var lastActivity: Date? { SessionTime.parse(lastMessageAt) ?? created }
     var closed: Date? { SessionTime.parse(closedAt) }

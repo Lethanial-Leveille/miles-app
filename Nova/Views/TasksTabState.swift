@@ -70,6 +70,8 @@ final class TasksTabState: ObservableObject {
     @Published private(set) var overview: TasksOverview?
     @Published private(set) var isLoading = true
     @Published private(set) var loadError: String?
+    // A refresh failed over a snapshot that is still on screen; Today says so quietly
+    @Published private(set) var refreshFailed = false
     @Published private(set) var busy: Set<Int> = []
     @Published private(set) var toast = UndoToastMachine()
 
@@ -116,6 +118,15 @@ final class TasksTabState: ObservableObject {
         errorMessage = nil
     }
 
+    // Try again from the failed state: back to the placeholder until the next answer
+    func retry() async {
+        if overview == nil {
+            loadError = nil
+            isLoading = true
+        }
+        await load()
+    }
+
     func load() async {
         // A delayed response from an earlier refresh cannot replace the current snapshot.
         loadSequence += 1
@@ -125,6 +136,7 @@ final class TasksTabState: ObservableObject {
             guard mine == loadSequence else { return }
             overview = fresh
             loadError = nil
+            refreshFailed = false
             if dayChanged { errorMessage = nil }
         } catch {
             guard mine == loadSequence else { return }
@@ -132,6 +144,7 @@ final class TasksTabState: ObservableObject {
                 loadError = error.localizedDescription
             } else {
                 errorMessage = error.localizedDescription
+                refreshFailed = true
             }
         }
         isLoading = false

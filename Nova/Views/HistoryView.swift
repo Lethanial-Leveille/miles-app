@@ -27,10 +27,6 @@ struct HistoryView: View {
             VStack(spacing: 0) {
                 header
 
-                Rectangle()
-                    .frame(height: 1)
-                    .foregroundColor(Theme.textMuted.opacity(0.18))
-
                 if let refreshError {
                     Text(refreshError)
                         .novaFont(11, design: .monospaced)
@@ -77,15 +73,7 @@ struct HistoryView: View {
 
     private var header: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("CONVERSATION LOG")
-                    .novaFont(13, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(4)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            ScreenHeader(title: "Conversation log")
 
             // Search bar
             HStack(spacing: 10) {
@@ -245,10 +233,26 @@ struct HistoryView: View {
 // MARK: Day grouping
 
 // Consecutive messages that share a calendar day. Input is newest first, and so is the output.
-private struct DaySection: Identifiable {
+struct DaySection: Identifiable {
     let id: String
     let day: Date?
     var messages: [Message]
+
+    // The Menu's label for the day: Today, Yesterday, then the weekday and date
+    var menuTitle: String {
+        guard let day else { return "Undated" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        let thisYear = calendar.isDate(day, equalTo: Date(), toGranularity: .year)
+        let style = thisYear
+            ? Date.FormatStyle().weekday(.wide).month(.abbreviated).day()
+            : Date.FormatStyle().month(.abbreviated).day().year()
+        return day.formatted(style)
+    }
+
+    // Identifies the day in a navigation route; undated rows share -1
+    var key: Double { day?.timeIntervalSince1970 ?? -1 }
 
     var title: String {
         guard let day else { return "UNDATED" }
@@ -283,7 +287,7 @@ private struct DaySection: Identifiable {
 
 // MARK: History row
 
-private struct HistoryRow: View {
+struct HistoryRow: View {
     let message: Message
     let isExpanded: Bool
 
