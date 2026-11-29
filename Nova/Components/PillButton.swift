@@ -21,16 +21,90 @@ struct PillButton: View {
         self.action = action
     }
 
+    @Environment(\.novaPillInPair) private var inPair
+
     var body: some View {
         Button(action: action) {
-            // One line, shrinking a little at the largest text sizes, so a word never breaks
-            Text(title)
-                .lineLimit(1)
-                .minimumScaleFactor(Theme.Pill.titleMinScale)
-                .allowsTightening(true)
+            PillTitle(title: title, inPair: inPair)
                 .frame(minWidth: Theme.Size.minTouch, maxWidth: fillsWidth ? .infinity : nil)
         }
         .buttonStyle(PillButtonStyle(kind: kind, size: size))
+    }
+}
+
+// A pill's title, which never breaks inside a word. In a pair it stays on one line (the pair
+// stacks when it no longer fits). On its own it stays on one line while it fits, then wraps onto
+// up to Theme.Pill.soloTitleLines lines at whole words, as long as its longest word fits a line;
+// failing both it shrinks on one line, no further than Theme.Pill.titleMinScale.
+private struct PillTitle: View {
+    let title: String
+    let inPair: Bool
+
+    var body: some View {
+        if inPair {
+            oneLine
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(title).lineLimit(1)
+                WholeWordWrap {
+                    Text(longestWord).lineLimit(1)
+                    Text(title)
+                        .lineLimit(Theme.Pill.soloTitleLines)
+                        .multilineTextAlignment(.center)
+                }
+                oneLine
+            }
+        }
+    }
+
+    private var oneLine: some View {
+        Text(title)
+            .lineLimit(1)
+            .minimumScaleFactor(Theme.Pill.titleMinScale)
+            .allowsTightening(true)
+    }
+
+    private var longestWord: String {
+        let words: [Substring] = title.split(separator: " ")
+        return words.max { $0.count < $1.count }.map(String.init) ?? title
+    }
+}
+
+// Lays out its second view (the wrapping title) and reports, as its ideal width, the wider of its
+// first view (the longest word alone) and the title's share of a line. ViewThatFits then picks
+// it only where that word fits on a line, so the title can wrap but never inside a word. The
+// first view is measured only.
+private struct WholeWordWrap: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        // Ideally as wide as the longest word, and as a share of the whole title per line
+        let word = subviews[0].sizeThatFits(.unspecified).width
+        let whole = subviews[1].sizeThatFits(.unspecified).width
+        let ideal = max(word, (whole / CGFloat(Theme.Pill.soloTitleLines)).rounded(.up))
+        let width = max(proposal.width ?? ideal, word)
+        let title = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: title.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                          proposal: .zero)
+        subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                          proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
+private struct PillInPairKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    // True inside a PillButtonPair, where titles stay on one line
+    var novaPillInPair: Bool {
+        get { self[PillInPairKey.self] }
+        set { self[PillInPairKey.self] = newValue }
     }
 }
 
@@ -91,15 +165,18 @@ struct PillButtonPair<First: View, Second: View>: View {
     }
 
     var body: some View {
-        if typeSize >= Theme.Pill.pairStacksAt {
-            stacked
-        } else {
-            // Side by side while both titles fit whole at their natural width, else stacked
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Space.buttonGap) { first(); second() }
+        Group {
+            if typeSize >= Theme.Pill.pairStacksAt {
                 stacked
+            } else {
+                // Side by side while both titles fit whole at their natural width, else stacked
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.buttonGap) { first(); second() }
+                    stacked
+                }
             }
         }
+        .environment(\.novaPillInPair, true)
     }
 
     private var stacked: some View {
