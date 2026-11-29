@@ -59,10 +59,15 @@ enum NovaGlyph: Equatable {
 
     @ViewBuilder var image: some View {
         switch self {
+        // Square, so the large content viewer and any unframed use get a sensible size
         case .menu:
             MenuGlyph().stroke(style: Self.stroke)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(idealWidth: Theme.Size.iconSymbol, idealHeight: Theme.Size.iconSymbol)
         case .today:
             CalendarGlyph().stroke(style: Self.stroke)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(idealWidth: Theme.Size.iconSymbol, idealHeight: Theme.Size.iconSymbol)
         default:
             Image(systemName: systemName)
                 .resizable()
