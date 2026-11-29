@@ -64,10 +64,17 @@ struct LightBar: View {
                 if let sweep = look.sweep {
                     GeometryReader { proxy in
                         let width = proxy.size.width
-                        LinearGradient(colors: [Theme.accentDim, Theme.accentHighlight, Theme.accentDim],
-                                       startPoint: .leading, endPoint: .trailing)
-                            .frame(width: width * Self.sweepWidth)
-                            .offset(x: sweep * width - width * Self.sweepWidth / 2)
+                        // The CSS gradient repeats every two bar widths, so the band leaving on
+                        // the right is followed by the next one entering on the left
+                        ForEach(0..<2, id: \.self) { tile in
+                            let center = sweep - 2 * CGFloat(tile)
+                            // Clear at both ends, so the band melts into the dim bar with no edge
+                            LinearGradient(colors: [Theme.accentHighlight.opacity(0), Theme.accentHighlight,
+                                                    Theme.accentHighlight.opacity(0)],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: width * Self.sweepWidth)
+                                .offset(x: center * width - width * Self.sweepWidth / 2)
+                        }
                     }
                     .clipShape(Capsule())
                 }
