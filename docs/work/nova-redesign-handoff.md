@@ -48,3 +48,21 @@ fixture code, all five check executables pass.
 
 Piece 3, Talk and Chat with the light bar and its transitions, built on Opus, with the Talk rules T1 to
 T9, the new UI test target, and one Codex review. Ask him before the Instruments run on his phone.
+
+## Before any push of these branches
+
+`miles-app` is public. Do not push `design/nova-d` or `design/nova-d-p2` until all of this is done:
+
+1. Replace the personal strings in `docs/design/mockups/` and `docs/design/NOVA_DESIGN_SPEC.md` with
+   made up ones, and use "Lethanial" for his name everywhere.
+2. Rewrite the branch history so the original strings are gone from every commit, not only the tip.
+3. Rescan every commit to be pushed (added lines, messages, file paths, branch names) for names,
+   emails, ids, tokens and addresses.
+
+Not tonight; do it when he says.
+
+## Separate issue: family names on main
+
+`Nova/Services/TalkSession.swift` on `main` holds real family names used as speech hints. Plan: move
+them into a local file that git ignores and load it at runtime, with the app working without it. He
+will decide whether `miles-app` goes private.
