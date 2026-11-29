@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Merged direction: Talk states and the move to Chat</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+a{color:#9AA3AC;text-decoration:none}a:hover{color:#F4F5F6}
+@keyframes idle{0%,100%{transform:scaleX(.9);opacity:.55}50%{transform:scaleX(.96);opacity:.8}}
+@keyframes listen{0%,100%{transform:scaleX(.82)}20%{transform:scaleX(1.05)}45%{transform:scaleX(.9)}70%{transform:scaleX(1.08)}85%{transform:scaleX(.95)}}
+@keyframes think{0%{background-position:100% 0}100%{background-position:-100% 0}}
+@keyframes speak{0%,100%{transform:scaleX(.92) scaleY(1)}30%{transform:scaleX(1.06) scaleY(1.5)}55%{transform:scaleX(.97) scaleY(1.1)}75%{transform:scaleX(1.03) scaleY(1.35)}}
+@keyframes eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){.mv{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0A0C0E;color:#F4F5F6;font-family:Inter,system-ui,sans-serif;position:relative;overflow:hidden">
+
+<div style="position:absolute;left:0;right:0;top:58px;padding:0 16px;display:flex;justify-content:space-between;align-items:center">
+<a href="Today2.dc.html" aria-label="Today" style="width:44px;height:44px;border-radius:50%;background:#15181B;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D5DADF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M9 3v3M15 3v3"></path></svg></a>
+<div style="padding:4px;border-radius:22px;background:#15181B;display:flex;gap:2px;position:relative">
+<span aria-hidden="true" style="position:absolute;top:4px;left:4px;width:72px;height:36px;border-radius:18px;background:#22272C;transform:translateX({{pillX}}px);transition:transform 450ms cubic-bezier(.3,.8,.3,1)"></span>
+<button onClick="{{goTalk}}" style="position:relative;width:72px;height:36px;border:0;background:none;color:{{talkC}};font-size:14px;font-weight:500;transition:color 300ms">Talk</button>
+<button onClick="{{goChat}}" style="position:relative;width:72px;height:36px;border:0;background:none;color:{{chatC}};font-size:14px;font-weight:500;transition:color 300ms">Chat</button>
+</div>
+<a href="More2.dc.html" aria-label="Menu" style="width:44px;height:44px;border-radius:50%;background:#15181B;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D5DADF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14M5 12h14M5 16h9"></path></svg></a>
+</div>
+
+<div style="position:absolute;inset:0;opacity:{{talkO}};pointer-events:none;transition:opacity 300ms ease {{talkDelay}}">
+<div aria-hidden="true" style="position:absolute;left:55px;top:270px;width:280px;height:70px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(94,230,255,0.55),rgba(94,230,255,0) 70%);opacity:{{glowO}};transition:opacity 500ms"></div>
+<div aria-hidden="true" style="position:absolute;left:0;right:0;top:326px;display:flex;justify-content:center;gap:7px;align-items:flex-start;height:30px;opacity:{{eqO}};transition:opacity 400ms"><span class="mv" style="width:3px;height:8px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.9s ease-in-out infinite"></span><span class="mv" style="width:3px;height:14px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.7s ease-in-out infinite"></span><span class="mv" style="width:3px;height:22px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 1.1s ease-in-out infinite"></span><span class="mv" style="width:3px;height:30px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.8s ease-in-out infinite"></span><span class="mv" style="width:3px;height:20px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 1.0s ease-in-out infinite"></span><span class="mv" style="width:3px;height:28px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.75s ease-in-out infinite"></span><span class="mv" style="width:3px;height:16px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.95s ease-in-out infinite"></span><span class="mv" style="width:3px;height:10px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.85s ease-in-out infinite"></span><span class="mv" style="width:3px;height:18px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.7s ease-in-out infinite"></span><span class="mv" style="width:3px;height:26px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 1.05s ease-in-out infinite"></span><span class="mv" style="width:3px;height:12px;border-radius:2px;background:#5EE6FF;transform-origin:top;animation:eq 0.9s ease-in-out infinite"></span></div>
+<div style="position:absolute;left:28px;right:28px;top:400px;display:flex;flex-direction:column;gap:14px;align-items:center">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#5EE6FF">{{label}}</p>
+<p style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:30px;line-height:1.2;font-weight:500;letter-spacing:-0.01em;text-align:center;color:{{bigC}};transition:color 300ms">{{big}}</p>
+<p style="margin:0;font-size:17px;line-height:1.5;color:#D5DADF;text-align:center">{{small}}</p>
+</div>
+<p style="position:absolute;left:0;right:0;bottom:44px;margin:0;text-align:center;font-size:13px;color:#9AA3AC">Tap the bar to step through idle, listening, thinking and speaking</p>
+</div>
+
+<button onClick="{{next}}" aria-label="Next talk state" style="position:absolute;left:80px;top:280px;width:230px;height:50px;padding:0;border:0;background:none;display:flex;align-items:center;transform-origin:0 50%;transform:{{barT}};pointer-events:{{barPE}};transition:transform 650ms cubic-bezier(.3,.8,.3,1)">
+<span class="mv" aria-hidden="true" style="display:block;width:230px;height:10px;border-radius:5px;background:{{barBg}};background-size:200% 100%;box-shadow:{{barGlow}};animation:{{barAnim}};transition:box-shadow 400ms"></span>
+</button>
+
+<div style="position:absolute;inset:0;opacity:{{chatO}};pointer-events:{{chatPE}};transition:opacity 350ms ease {{chatDelay}}">
+<p style="position:absolute;left:0;right:0;top:128px;margin:0;text-align:center;font-size:12px;color:#9AA3AC">Today, 6:13 PM</p>
+<div style="position:absolute;right:20px;top:160px;max-width:270px;background:#1B2024;border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:16px;line-height:1.4">What's on my list today?</div>
+<p style="position:absolute;left:50px;right:20px;top:228px;margin:0;font-size:16px;line-height:1.55">Three things left: Reading, Stretching, and Water the cactus. Reading is skipped for today.</p>
+<div style="position:absolute;left:20px;right:20px;top:330px;border:1px solid rgba(94,230,255,0.55);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#0D1416">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#5EE6FF">NEEDS YOUR TAP</p>
+<p style="margin:0;font-size:16px;line-height:1.4">Reminder to Alex's family for tomorrow at 4:15 PM.</p>
+<div style="display:flex;gap:10px">
+<button style="flex:1;height:46px;border-radius:23px;border:0;background:#5EE6FF;color:#0A0C0E;font-weight:600;font-size:15px">Approve</button>
+<button style="flex:1;height:46px;border-radius:23px;border:1px solid #2C3238;background:none;color:#F4F5F6;font-size:15px">Skip</button>
+</div>
+</div>
+<div style="position:absolute;left:16px;right:16px;bottom:30px;height:54px;border-radius:27px;background:#15181B;border:1px solid #22272C;display:flex;align-items:center;padding:0 6px 0 20px;gap:10px;box-sizing:border-box">
+<span style="flex:1;font-size:16px;color:#9AA3AC">Message Nova</span>
+<button aria-label="Send" style="width:44px;height:44px;border-radius:50%;border:0;background:#5EE6FF;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0A0C0E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const chat = !!s.chat;
+const i = s.i || 0;
+const st = [
+{ label: 'READY', big: 'Good evening, Lethanial', small: 'Just start talking.', bigC: '#F4F5F6', anim: 'idle 4s ease-in-out infinite', bg: '#5EE6FF', glow: '0 0 10px rgba(94,230,255,0.4)', glowO: 0.25, eqO: 0 },
+{ label: 'LISTENING', big: "What's on my list", small: 'Your words appear as you speak.', bigC: '#9AA3AC', anim: 'listen 0.9s ease-in-out infinite', bg: '#9AF1FF', glow: '0 0 24px rgba(94,230,255,0.9)', glowO: 0.8, eqO: 0.3 },
+{ label: 'THINKING', big: "What's on my list today?", small: 'A light travels along the bar while Nova works.', bigC: '#F4F5F6', anim: 'think 1.1s linear infinite', bg: 'linear-gradient(90deg,#1F6E7C 0%,#1F6E7C 35%,#E8FBFF 50%,#1F6E7C 65%,#1F6E7C 100%)', glow: '0 0 14px rgba(94,230,255,0.5)', glowO: 0.35, eqO: 0 },
+{ label: 'NOVA', big: 'Three things left today.', small: 'Reading, Stretching, and Water the cactus.', bigC: '#F4F5F6', anim: 'speak 1.3s ease-in-out infinite', bg: '#9AF1FF', glow: '0 0 28px rgba(94,230,255,1)', glowO: 1, eqO: 0.3 }
+][i];
+return {
+goTalk: () => this.setState({ chat: false }),
+goChat: () => this.setState({ chat: true }),
+next: () => this.setState({ i: (i + 1) % 4 }),
+pillX: chat ? 74 : 0, talkC: chat ? '#9AA3AC' : '#F4F5F6', chatC: chat ? '#F4F5F6' : '#9AA3AC',
+talkO: chat ? 0 : 1, talkDelay: chat ? '0ms' : '400ms',
+chatO: chat ? 1 : 0, chatDelay: chat ? '350ms' : '0ms', chatPE: chat ? 'auto' : 'none',
+barT: chat ? 'translate(-60px,-66px) scale(0.078,0.4)' : 'translate(0,0) scale(1,1)',
+barPE: chat ? 'none' : 'auto',
+barAnim: chat ? 'none' : st.anim, barBg: chat ? '#5EE6FF' : st.bg, barGlow: chat ? '0 0 20px rgba(94,230,255,0.8)' : st.glow,
+label: st.label, big: st.big, small: st.small, bigC: st.bigC, glowO: st.glowO, eqO: st.eqO
+};
+}
+}
+</script>
+</body>
+</html>

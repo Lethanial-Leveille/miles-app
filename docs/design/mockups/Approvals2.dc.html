@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Merged direction: Approvals</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+a{color:#9AA3AC;text-decoration:none}a:hover{color:#F4F5F6}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0A0C0E;color:#F4F5F6;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column">
+<div style="padding:58px 16px 0;display:flex;align-items:center;gap:12px">
+<a href="More2.dc.html" aria-label="Back" style="width:44px;height:44px;border-radius:50%;background:#15181B;display:flex;align-items:center;justify-content:center;flex:none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D5DADF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin:0;flex:1;font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:500;letter-spacing:-0.01em">Approvals</h1>
+</div>
+<div style="flex:1;padding:22px 16px 0;display:flex;flex-direction:column;gap:12px">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#9AA3AC">WAITING ON YOU</p>
+<div style="border:1px solid rgba(94,230,255,0.55);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#0D1416">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#5EE6FF">SESSION ENDED 15 MIN AGO</p>
+<p style="margin:0;font-size:16px;line-height:1.4">How did Alex's session go? Today, 4:15 to 5:45 PM.</p>
+<sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+<p style="margin:0;font-size:15px;line-height:1.45;color:#F4F5F6">Are you sure? This marks the session Canceled in Evallo, and Evallo emails the family.</p>
+<button onClick="{{back}}" style="height:46px;border-radius:23px;border:0;background:#5EE6FF;color:#0A0C0E;font-weight:600;font-size:15px">Yes, cancel it</button>
+<button onClick="{{back}}" style="height:46px;border-radius:23px;border:1px solid #2C3238;background:none;color:#F4F5F6;font-size:15px">Go back</button>
+</sc-if>
+<sc-if value="{{choosing}}" hint-placeholder-val="{{ true }}">
+<button style="height:46px;border-radius:23px;border:0;background:#5EE6FF;color:#0A0C0E;font-weight:600;font-size:15px">Completed</button>
+<button onClick="{{ask}}" style="height:46px;border-radius:23px;border:1px solid #2C3238;background:none;color:#F4F5F6;font-size:15px">Canceled</button>
+<button style="height:44px;border:0;background:none;color:#9AA3AC;font-size:14px">Skip for now</button>
+</sc-if>
+</div>
+<div style="border:1px solid rgba(94,230,255,0.55);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#0D1416">
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#5EE6FF">3 REMINDERS FOR TOMORROW</p>
+<p style="margin:0;font-size:16px;line-height:1.4">Drafts for Alex, Jordan and Sam are ready to check.</p>
+<a href="Batch2.dc.html" style="height:46px;border-radius:23px;border:0;background:#5EE6FF;color:#0A0C0E;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:center;color:#0A0C0E">Review drafts</a>
+</div>
+<p style="margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;color:#9AA3AC;margin-top:10px">EARLIER</p>
+<div style="background:#15181B;border-radius:20px"><div style="min-height:56px;padding:0 16px;display:flex;align-items:center;gap:12px"><span aria-hidden="true" style="width:24px;height:24px;border-radius:50%;background:#1B2024;display:flex;align-items:center;justify-content:center;flex:none"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5EE6FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"></path></svg></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px">Marked Jordan's session Completed</span><span style="font-size:13px;color:#9AA3AC">Confirmed in Evallo, yesterday 6:02 PM</span></span></div><div style="height:1px;background:#22272C;margin:0 16px"></div><div style="min-height:56px;padding:0 16px;display:flex;align-items:center;gap:12px"><span aria-hidden="true" style="width:24px;height:24px;border-radius:50%;background:#1B2024;display:flex;align-items:center;justify-content:center;flex:none"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5EE6FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"></path></svg></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:15px">Reminder to Sam's family</span><span style="font-size:13px;color:#9AA3AC">Sent from your Mac, yesterday 7:02 PM</span></span></div></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const a = !!(this.state && this.state.a);
+return { asking: a, choosing: !a, ask: () => this.setState({ a: true }), back: () => this.setState({ a: false }) };
+}
+}
+</script>
+</body>
+</html>

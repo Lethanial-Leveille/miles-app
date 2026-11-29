@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Merged direction: Unlock</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;cursor:pointer}
+a{color:#9AA3AC;text-decoration:none}a:hover{color:#F4F5F6}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0A0C0E;color:#F4F5F6;font-family:Inter,system-ui,sans-serif;position:relative;overflow:hidden">
+
+<div style="position:absolute;left:0;right:0;top:150px;text-align:center;opacity:{{lockO}};transition:opacity 500ms ease">
+<p style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:34px;font-weight:500;letter-spacing:-0.01em">Nova</p>
+<p style="margin:8px 0 0;font-size:14px;color:#9AA3AC">Connected to your Pi</p>
+</div>
+
+<div aria-hidden="true" style="position:absolute;left:45px;top:300px;width:300px;height:170px;border-radius:30px;background:linear-gradient(170deg,#2A2E33 0%,#1A1D21 45%,#101214 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.10),inset 0 -2px 0 rgba(0,0,0,0.5),0 30px 60px rgba(0,0,0,0.6);opacity:{{encO}};transform:scale({{encS}});transition:opacity 900ms ease 500ms,transform 1200ms ease 500ms"></div>
+<div aria-hidden="true" style="position:absolute;left:60px;top:486px;width:270px;height:26px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,0.7),rgba(0,0,0,0) 70%);opacity:{{encO}};transition:opacity 700ms ease 500ms"></div>
+
+<div aria-hidden="true" style="position:absolute;left:55px;top:356px;width:280px;height:70px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(94,230,255,0.55),rgba(94,230,255,0) 70%);opacity:{{glowO}};transition:opacity 700ms ease"></div>
+<div aria-hidden="true" style="position:absolute;left:80px;top:386px;width:230px;height:10px;border-radius:5px;background:{{barBg}};box-shadow:{{barGlow}};transition:background 600ms ease,box-shadow 600ms ease"></div>
+
+<div style="position:absolute;left:24px;right:24px;bottom:56px;display:flex;flex-direction:column;gap:14px;align-items:center;opacity:{{lockO}};pointer-events:{{lockPE}};transition:opacity 400ms ease">
+<button onClick="{{unlock}}" style="width:100%;height:54px;border-radius:27px;border:0;background:#5EE6FF;color:#0A0C0E;font-weight:600;font-size:16px">Unlock with Face ID</button>
+<p style="margin:0;font-size:13px;color:#9AA3AC">Tap to preview the unlock</p>
+</div>
+
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;opacity:{{uiO}};pointer-events:{{uiPE}};transition:opacity 700ms ease 1300ms">
+<div style="padding:58px 16px 0;display:flex;justify-content:space-between;align-items:center">
+<a href="Today2.dc.html" aria-label="Today" style="width:44px;height:44px;border-radius:50%;background:#15181B;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D5DADF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="3"></rect><path d="M4 10h16M9 3v3M15 3v3"></path></svg></a>
+<div style="padding:4px;border-radius:22px;background:#15181B;display:flex;gap:2px">
+<a href="Main2.dc.html" style="height:36px;padding:0 20px;border-radius:18px;background:#22272C;color:#F4F5F6;display:flex;align-items:center;font-size:14px;font-weight:500">Talk</a>
+<a href="Chat2.dc.html" style="height:36px;padding:0 20px;border-radius:18px;display:flex;align-items:center;font-size:14px;font-weight:500">Chat</a>
+</div>
+<a href="More2.dc.html" aria-label="Menu" style="width:44px;height:44px;border-radius:50%;background:#15181B;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D5DADF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14M5 12h14M5 16h9"></path></svg></a>
+</div>
+<div style="margin-top:330px;padding:0 28px;display:flex;flex-direction:column;gap:12px;align-items:center">
+<p style="margin:0;font-family:'Space Grotesk',sans-serif;font-size:30px;line-height:1.2;font-weight:500;text-align:center">Good evening, Lethanial</p>
+<p style="margin:0;font-size:17px;line-height:1.5;color:#D5DADF;text-align:center">One thing needs your tap. Three tasks left today.</p>
+</div>
+<div style="flex:1"></div>
+<div style="padding:0 24px 56px;display:flex;justify-content:center">
+<button onClick="{{lock}}" style="height:44px;padding:0 20px;border-radius:22px;border:1px solid #2C3238;background:none;color:#9AA3AC;font-size:14px">Replay the unlock</button>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const on = !!(this.state && this.state.on);
+return {
+unlock: () => this.setState({ on: true }),
+lock: () => this.setState({ on: false }),
+lockO: on ? 0 : 1, lockPE: on ? 'none' : 'auto',
+uiO: on ? 1 : 0, uiPE: on ? 'auto' : 'none',
+encO: on ? 0 : 1, encS: on ? 1.25 : 1,
+glowO: on ? 1 : 0,
+barBg: on ? '#9AF1FF' : '#1F6E7C',
+barGlow: on ? '0 0 24px rgba(94,230,255,0.9)' : '0 0 6px rgba(94,230,255,0.25)'
+};
+}
+}
+</script>
+</body>
+</html>
