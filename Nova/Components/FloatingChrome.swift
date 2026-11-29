@@ -8,18 +8,23 @@ import SwiftUI
 // the bars' measured heights: the first item starts below the header, and the last ends above
 // the message bar or the pinned card. Content still scrolls under the glass with the system's
 // soft scroll edge effect. That effect alone leaves text readable behind the switch, so
-// novaScrollEdgeFade also fades the content out as it nears either bar: no bright text or cyan
-// shows through the glass and nothing sits half hidden against the switch.
+// novaScrollEdgeFade also fades the content out before it reaches either bar: nothing shows
+// through the glass at all, and nothing sits half hidden against the switch or the bar.
 //
 //     ScrollView { ... }
 //         .novaScrollEdgeFade()
 //         .novaHeaderBar { ... }
 //         .novaMessageBar(isPinned: approval != nil) { ... } bar: { ... }
 extension View {
-    // Fades the scroll content out under the bars, read from the safe area they create. Apply it
-    // to the ScrollView before the bar modifiers, so it masks the content and not the bars.
+    // Fades the scroll content out as it nears either bar: fully clear at the bar's edge,
+    // ramping in over Theme.Glass.edgeFade inside the scroll area, read from the safe area the
+    // bars create. The content gets a matching margin at both ends, so the first and last items
+    // at rest are never dimmed. The mask only changes drawing; taps in the ramp still reach the
+    // content. Apply it to the ScrollView before the bar modifiers, so it masks the content and
+    // not the bars.
     func novaScrollEdgeFade() -> some View {
-        mask { ScrollEdgeMask() }
+        contentMargins(.vertical, Theme.Glass.edgeFade, for: .scrollContent)
+            .mask { ScrollEdgeMask() }
     }
 
     // The header: Today, the switch and Menu, or a back button and title
@@ -78,7 +83,7 @@ private struct PinnedBackdrop: View {
     }
 }
 
-// Opaque over the visible scroll area, fading to clear a short way under each bar. Reads the bars' heights from the safe area, then draws over the whole height,
+// Clear behind the bars, opaque over the visible scroll area, with a ramp inside each end. Reads the bars' heights from the safe area, then draws over the whole height,
 // bars included.
 private struct ScrollEdgeMask: View {
     var body: some View {
@@ -97,16 +102,17 @@ private struct ScrollEdgeMask: View {
 
     private func stops(height: CGFloat, top: CGFloat, bottom: CGFloat) -> [Gradient.Stop] {
         guard height > 0 else { return [.init(color: .black, location: 0)] }
-        // Fully shown up to each bar's inner edge, so nothing at rest is dimmed; gone a short way
-        // under the bar
+        // Clear behind each bar, ramping to fully shown over edgeFade inside the scroll area.
+        // novaScrollEdgeFade adds the same margin to the content, so nothing at rest sits in a
+        // ramp and nothing is dimmed until it scrolls toward a bar.
         let fade = Theme.Glass.edgeFade
         func at(_ y: CGFloat) -> CGFloat { min(max(y / height, 0), 1) }
         return [
             .init(color: .clear, location: 0),
-            .init(color: .clear, location: at(top - fade)),
-            .init(color: .black, location: at(top)),
-            .init(color: .black, location: at(height - bottom)),
-            .init(color: .clear, location: at(height - bottom + fade)),
+            .init(color: .clear, location: at(top)),
+            .init(color: .black, location: at(top + fade)),
+            .init(color: .black, location: at(height - bottom - fade)),
+            .init(color: .clear, location: at(height - bottom)),
             .init(color: .clear, location: 1),
         ]
     }

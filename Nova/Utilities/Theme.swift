@@ -124,7 +124,9 @@ enum Theme {
         static let horizontalPadding: CGFloat = 20
         static let verticalPadding: CGFloat   = 10
         // How far a title may shrink to stay on one line rather than break inside a word
-        static let titleMinScale: CGFloat     = 0.5
+        static let titleMinScale: CGFloat     = 0.7
+        // A button on its own may wrap its title onto this many lines, at whole words only
+        static let soloTitleLines: Int        = 2
         // From this text size a pair of buttons always stacks, one full width button per row
         static let pairStacksAt: DynamicTypeSize = .accessibility1
         static let pressedOpacity: Double     = 0.8
@@ -153,8 +155,8 @@ enum Theme {
         static let barBottom: CGFloat      = 8
         // The fade above a pinned card, where scrolling content softens into the page colour
         static let pinnedFade: CGFloat     = 24
-        // Scroll edge fades: content is fully shown up to a bar's inner edge and gone this far
-        // under the bar
+        // Scroll edge fades: content is clear at a bar's edge and fully shown this far inside the
+        // scroll area; the content gets the same margin, so nothing at rest is dimmed
         static let edgeFade: CGFloat       = 32
     }
 
