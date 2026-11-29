@@ -123,6 +123,10 @@ enum Theme {
     enum Pill {
         static let horizontalPadding: CGFloat = 20
         static let verticalPadding: CGFloat   = 10
+        // How far a title may shrink to stay on one line rather than break inside a word
+        static let titleMinScale: CGFloat     = 0.5
+        // From this text size a pair of buttons always stacks, one full width button per row
+        static let pairStacksAt: DynamicTypeSize = .accessibility1
         static let pressedOpacity: Double     = 0.8
         static let pressedScale: CGFloat      = 0.98
         static let disabledOpacity: Double    = 0.4
@@ -137,10 +141,46 @@ enum Theme {
         static let segmentGap: CGFloat     = 2
         // How far a segment title may shrink before it would spill at large text sizes
         static let titleMinScale: CGFloat  = 0.7
+        // The switch stops growing its labels here, so both keep clear padding in their segment
+        static let switchMaxTextSize: DynamicTypeSize = .xxLarge
         // The input bar around the text field and send button
         static let inputLeading: CGFloat   = 20
         static let inputTrailing: CGFloat  = 6
         static let inputVertical: CGFloat  = 5
+        // Space between the header and the screen edge, and under the message bar
+        static let headerTop: CGFloat      = 4
+        static let headerBottom: CGFloat   = 8
+        static let barBottom: CGFloat      = 8
+        // The fade above a pinned card, where scrolling content softens into the page colour
+        static let pinnedFade: CGFloat     = 24
+        // Scroll edge fades: content is fully shown up to a bar's inner edge and gone this far
+        // under the bar
+        static let edgeFade: CGFloat       = 32
+    }
+
+    // Glyphs on the round buttons: light outline, as drawn in the mockups
+    enum Icon {
+        static let weight: Font.Weight = .light
+        static let back   = "chevron.left"
+        static let send   = "arrow.up"
+        // Drawn glyphs use the mockup SVG's 24 point box and 1.5 stroke, scaled to the symbol size
+        static let box: CGFloat         = 24
+        static let stroke: CGFloat      = 1.5
+        // The staggered menu glyph (M5 8h14 M5 12h14 M5 16h9): two long lines and a short one,
+        // left aligned
+        static let menuLeft: CGFloat    = 5
+        static let menuLong: CGFloat    = 14
+        static let menuShort: CGFloat   = 9
+        static let menuRows: [CGFloat]  = [8, 12, 16]
+        // The outline calendar for Today, from the mockup's SVG in the same 24 point box:
+        // rect x4 y5 16x15 radius 3, a line at y10, and two rings at x9 and x15 from y3 to y6.
+        // SF Symbols' calendar has a filled grid of dates, so it is drawn instead.
+        static let calendarBody = CGRect(x: 4, y: 5, width: 16, height: 15)
+        static let calendarRadius: CGFloat = 3
+        static let calendarRule: CGFloat   = 10
+        static let calendarRings: [CGFloat] = [9, 15]
+        static let calendarRingTop: CGFloat = 3
+        static let calendarRingBottom: CGFloat = 6
     }
 
     // The light bar, the same object as the bar on the desk enclosure
