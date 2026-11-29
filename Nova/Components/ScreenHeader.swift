@@ -32,7 +32,7 @@ struct ScreenHeader<Trailing: View>: View {
 
             Rectangle()
                 .frame(height: 1)
-                .foregroundColor(Theme.textSecondary.opacity(0.18))
+                .foregroundColor(Theme.textMuted.opacity(0.18))
         }
     }
 }
@@ -40,23 +40,5 @@ struct ScreenHeader<Trailing: View>: View {
 extension ScreenHeader where Trailing == EmptyView {
     init(title: String) {
         self.init(title: title) { EmptyView() }
-    }
-}
-
-// The quiet spaced label above a group of rows
-struct SectionLabel: View {
-    let title: String
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
-                .tracking(3)
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 6)
     }
 }
