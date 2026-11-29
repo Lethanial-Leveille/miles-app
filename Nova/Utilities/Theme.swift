@@ -119,6 +119,30 @@ enum Theme {
         static let hairline: CGFloat    = 1
     }
 
+    // Pill buttons
+    enum Pill {
+        static let horizontalPadding: CGFloat = 20
+        static let verticalPadding: CGFloat   = 10
+        static let pressedOpacity: Double     = 0.8
+        static let pressedScale: CGFloat      = 0.98
+        static let disabledOpacity: Double    = 0.4
+    }
+
+    // Glass controls floating over content
+    enum Glass {
+        // The Talk and Chat switch
+        static let segmentWidth: CGFloat   = 72
+        static let segmentPill: CGFloat    = 36
+        static let switchInset: CGFloat    = 4
+        static let segmentGap: CGFloat     = 2
+        // How far a segment title may shrink before it would spill at large text sizes
+        static let titleMinScale: CGFloat  = 0.7
+        // The input bar around the text field and send button
+        static let inputLeading: CGFloat   = 20
+        static let inputTrailing: CGFloat  = 6
+        static let inputVertical: CGFloat  = 5
+    }
+
     // The light bar, the same object as the bar on the desk enclosure
     enum Bar {
         static let width: CGFloat          = 230
@@ -134,6 +158,59 @@ enum Theme {
         static let reflectionWidth: CGFloat   = 3
         static let reflectionSpacing: CGFloat = 7
         static let reflectionOpacity: Double  = 0.3
+        // Each reflection bar has its own pace, from the mockup, so they never move as one block
+        static let reflectionPeriods: [Double] = [0.9, 0.7, 1.1, 0.8, 1.0, 0.75, 0.95, 0.85, 0.7, 1.05, 0.9]
+        // A reflection bar at rest, as a fraction of its height; and with Reduce Motion on
+        static let reflectionRest: CGFloat  = 0.25
+        static let reflectionStill: CGFloat = 0.6
+        // How far each reflection bar sways on its own pace, as a fraction of its rise
+        static let reflectionSway: CGFloat  = 0.4
+
+        // The soft light behind the bar: its brightness at the centre, and where it fades out
+        // (as a fraction of the ellipse's size)
+        static let haloCenterOpacity: Double = 0.55
+        static let haloReach: CGFloat = 0.5
+        // A tighter second glow inside the wide one, so the core reads as lit
+        static let coreGlowOpacity: Double = 0.6
+        static let coreGlowRadius: CGFloat = 1.0 / 3
+
+        // The thinking light: its width as a fraction of the bar, how often it repeats (every
+        // two bar widths, like the mockup's gradient), and where it rests under Reduce Motion
+        static let sweepWidth: CGFloat  = 0.6
+        static let sweepRepeat: CGFloat = 2
+        static let sweepStill: CGFloat  = 0.5
+        // The ready breath held halfway under Reduce Motion
+        static let breathStill: CGFloat = 0.5
+
+        // The level follows a voice up quickly and falls back slowly, like a level meter
+        static let levelRise: CGFloat = 0.45
+        static let levelFall: CGFloat = 0.12
+
+        // The chat marker's glow
+        static let markerGlowRadius: CGFloat  = 5
+        static let markerGlowOpacity: Double  = 0.7
+        static let markerCoreRadius: CGFloat  = 2
+        static let markerCoreOpacity: Double  = 0.4
+
+        // What each state looks like. A range runs from the bar at rest (or silent) to the bar
+        // at the top of its breath (or loudest).
+        struct Look {
+            var scaleX: ClosedRange<CGFloat> = 1...1
+            var scaleY: ClosedRange<CGFloat> = 1...1
+            var opacity: ClosedRange<Double> = 1...1
+            var glowRadius: CGFloat
+            var glowOpacity: Double
+            var halo: ClosedRange<Double> = 0...0
+            var haloScale: ClosedRange<CGFloat> = 1...1
+        }
+        static let ready = Look(scaleX: 0.90...0.96, opacity: 0.55...0.8,
+                                glowRadius: 5, glowOpacity: 0.4, halo: 0.25...0.25)
+        static let listening = Look(scaleX: 0.82...1.08, glowRadius: 12, glowOpacity: 0.9,
+                                    halo: 0.45...0.9, haloScale: 0.9...1.12)
+        static let thinking = Look(glowRadius: 7, glowOpacity: 0.5, halo: 0.35...0.35)
+        static let speaking = Look(scaleX: 0.92...1.06, scaleY: 1...1.5, glowRadius: 14, glowOpacity: 1,
+                                   halo: 0.6...1, haloScale: 0.95...1.1)
+        static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
     }
 
     // MARK: Motion
@@ -176,10 +253,9 @@ enum Theme {
         static let unlockHeader    = Animation.easeInOut(duration: unlockHeaderFade).delay(unlockHeaderDelay)
 
         // One full cycle of each light bar loop
+        // Listening and speaking follow the live audio level instead of the mockup's loops
         static let readyPeriod: Double     = 4
-        static let listeningPeriod: Double = 0.9
         static let thinkingPeriod: Double  = 1.1
-        static let speakingPeriod: Double  = 1.3
 
         // The bar changing from one state to the next (its colour and glow)
         static let barStateChange = Animation.easeInOut(duration: 0.4)

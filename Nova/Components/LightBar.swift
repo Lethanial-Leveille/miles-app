@@ -9,7 +9,7 @@ import SwiftUI
 struct LightBar: View {
     let state: LightBarState
     // 0 to 1. Read every frame while listening or speaking, ignored otherwise.
-    var level: () -> Float = { 0 }
+    var level: () -> Float = { .zero }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -28,7 +28,10 @@ struct LightBar: View {
         .accessibilityHidden(true)
     }
 
+
     // MARK: The bar
+
+    private typealias Bar = Theme.Bar
 
     private var barBody: some View {
         TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops)) { context in
@@ -36,27 +39,28 @@ struct LightBar: View {
             ZStack(alignment: .top) {
                 // The light the bar throws behind itself
                 Ellipse()
-                    .fill(EllipticalGradient(colors: [Theme.accent.opacity(0.55), Theme.accent.opacity(0)],
-                                             center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
-                    .frame(width: Theme.Bar.glowWidth, height: Theme.Bar.glowHeight)
+                    .fill(EllipticalGradient(colors: [Theme.accent.opacity(Bar.haloCenterOpacity), .clear],
+                                             center: .center, startRadiusFraction: .zero,
+                                             endRadiusFraction: Bar.haloReach))
+                    .frame(width: Bar.glowWidth, height: Bar.glowHeight)
                     .scaleEffect(look.haloScale)
                     .opacity(look.haloOpacity)
 
                 bar(look)
-                    .frame(width: Theme.Bar.width, height: Theme.Bar.height)
+                    .frame(width: Bar.width, height: Bar.height)
                     .scaleEffect(x: look.scaleX, y: look.scaleY)
                     .opacity(look.opacity)
-                    .padding(.top, (Theme.Bar.glowHeight - Theme.Bar.height) / 2)
+                    .padding(.top, Self.barTop)
 
                 reflection(look)
-                    .padding(.top, (Theme.Bar.glowHeight + Theme.Bar.height) / 2 + Theme.Bar.reflectionGap)
+                    .padding(.top, Self.barTop + Bar.height + Bar.reflectionGap)
                     .opacity(look.reflectionOpacity)
             }
-            .frame(width: Theme.Bar.glowWidth, height: Self.frameHeight, alignment: .top)
+            .frame(width: Bar.glowWidth, height: Self.frameHeight, alignment: .top)
         }
     }
 
-    // Glow, then the bar itself, then the sweep while thinking, all clipped to the bar's shape
+    // The bar, the travelling light while thinking clipped to its shape, then its glow
     private func bar(_ look: Look) -> some View {
         Capsule()
             .fill(look.fill)
@@ -64,32 +68,31 @@ struct LightBar: View {
                 if let sweep = look.sweep {
                     GeometryReader { proxy in
                         let width = proxy.size.width
-                        // The CSS gradient repeats every two bar widths, so the band leaving on
-                        // the right is followed by the next one entering on the left
-                        ForEach(0..<2, id: \.self) { tile in
-                            let center = sweep - 2 * CGFloat(tile)
+                        // The mockup's gradient repeats, so the band leaving on the right is
+                        // followed by the next one entering on the left
+                        ForEach(Self.sweepTiles, id: \.self) { tile in
+                            let center = sweep - Bar.sweepRepeat * CGFloat(tile)
                             // Clear at both ends, so the band melts into the dim bar with no edge
-                            LinearGradient(colors: [Theme.accentHighlight.opacity(0), Theme.accentHighlight,
-                                                    Theme.accentHighlight.opacity(0)],
+                            LinearGradient(colors: [.clear, Theme.accentHighlight, .clear],
                                            startPoint: .leading, endPoint: .trailing)
-                                .frame(width: width * Self.sweepWidth)
-                                .offset(x: center * width - width * Self.sweepWidth / 2)
+                                .frame(width: width * Bar.sweepWidth)
+                                .offset(x: (center - Bar.sweepWidth / 2) * width)
                         }
                     }
                     .clipShape(Capsule())
                 }
             }
             .shadow(color: Theme.accent.opacity(look.glowOpacity), radius: look.glowRadius)
-            // A second, tighter glow so the core reads as lit, like the CSS box shadow
-            .shadow(color: Theme.accent.opacity(look.glowOpacity * 0.6), radius: look.glowRadius / 3)
+            .shadow(color: Theme.accent.opacity(look.glowOpacity * Bar.coreGlowOpacity),
+                    radius: look.glowRadius * Bar.coreGlowRadius)
     }
 
     private func reflection(_ look: Look) -> some View {
-        HStack(alignment: .top, spacing: Theme.Bar.reflectionSpacing) {
-            ForEach(Theme.Bar.reflectionHeights.indices, id: \.self) { i in
-                RoundedRectangle(cornerRadius: Theme.Bar.reflectionWidth / 2)
+        HStack(alignment: .top, spacing: Bar.reflectionSpacing) {
+            ForEach(Bar.reflectionHeights.indices, id: \.self) { i in
+                Capsule()
                     .fill(Theme.accent)
-                    .frame(width: Theme.Bar.reflectionWidth, height: Theme.Bar.reflectionHeights[i])
+                    .frame(width: Bar.reflectionWidth, height: Bar.reflectionHeights[i])
                     .scaleEffect(x: 1, y: look.reflectionScale(i), anchor: .top)
             }
         }
@@ -101,37 +104,37 @@ struct LightBar: View {
     private var markerBody: some View {
         Capsule()
             .fill(Theme.accent)
-            .frame(width: Theme.Bar.markerWidth, height: Theme.Bar.markerHeight)
-            .shadow(color: Theme.accent.opacity(0.7), radius: 5)
-            .shadow(color: Theme.accent.opacity(0.4), radius: 2)
+            .frame(width: Bar.markerWidth, height: Bar.markerHeight)
+            .shadow(color: Theme.accent.opacity(Bar.markerGlowOpacity), radius: Bar.markerGlowRadius)
+            .shadow(color: Theme.accent.opacity(Bar.markerCoreOpacity), radius: Bar.markerCoreRadius)
     }
 
     // MARK: Look per state
 
-    private static let reflectionMax = Theme.Bar.reflectionHeights.max() ?? 30
-    static let frameHeight = (Theme.Bar.glowHeight + Theme.Bar.height) / 2
-        + Theme.Bar.reflectionGap + reflectionMax
-    // The bright band is 30 percent of a gradient twice the bar's width (35 to 65 percent)
-    private static let sweepWidth: CGFloat = 0.6
-    // Each reflection bar has its own pace, from the mockup
-    private static let reflectionPeriods: [Double] = [0.9, 0.7, 1.1, 0.8, 1.0, 0.75, 0.95, 0.85, 0.7, 1.05, 0.9]
+    private static let reflectionMax = Bar.reflectionHeights.max() ?? Bar.glowHeight
+    // The bar sits centred in its halo
+    private static let barTop = (Bar.glowHeight - Bar.height) / 2
+    static let frameHeight = barTop + Bar.height + Bar.reflectionGap + reflectionMax
+    // The bands drawn for the travelling light: the one crossing now and the one coming next
+    private static let sweepTiles = [0, 1]
 
+    // One frame of the bar
     private struct Look {
         var fill: Color = Theme.accent
         var scaleX: CGFloat = 1
         var scaleY: CGFloat = 1
         var opacity: Double = 1
-        var glowRadius: CGFloat = 5
-        var glowOpacity: Double = 0.4
-        var haloOpacity: Double = 0
+        var glowRadius: CGFloat = .zero
+        var glowOpacity: Double = .zero
+        var haloOpacity: Double = .zero
         var haloScale: CGFloat = 1
-        var reflectionOpacity: Double = 0
+        var reflectionOpacity: Double = .zero
         // Where the travelling light is, 0 at the leading end to 1 at the trailing end
         var sweep: CGFloat? = nil
         var reflection: [CGFloat] = []
 
         func reflectionScale(_ i: Int) -> CGFloat {
-            i < reflection.count ? reflection[i] : 0.25
+            i < reflection.count ? reflection[i] : Bar.reflectionRest
         }
     }
 
@@ -144,77 +147,76 @@ struct LightBar: View {
         func breath(_ period: Double) -> CGFloat { CGFloat((1 - cos(2 * .pi * cycle(period))) / 2) }
 
         let still = reduceMotion
-        let loud: CGFloat = state.followsLevel && !still ? smoother.next(CGFloat(min(max(level(), 0), 1))) : 0
-        var look = Look()
+        let loud: CGFloat = state.followsLevel && !still
+            ? smoother.next(CGFloat(min(max(level(), .zero), 1))) : .zero
+
+        // Fill in one state's values. `t` is where the bar is between rest and peak; with Reduce
+        // Motion the size holds at 1 and only colour and light change, so a state change is a fade.
+        func apply(_ spec: Bar.Look, fill: Color, t: CGFloat) -> Look {
+            var look = Look()
+            look.fill = fill
+            look.scaleX = still ? 1 : lerp(spec.scaleX, t)
+            look.scaleY = still ? 1 : lerp(spec.scaleY, t)
+            look.opacity = lerp(spec.opacity, Double(t))
+            look.glowRadius = spec.glowRadius
+            look.glowOpacity = spec.glowOpacity
+            look.haloOpacity = still ? spec.halo.upperBound : lerp(spec.halo, Double(t))
+            look.haloScale = still ? 1 : lerp(spec.haloScale, t)
+            return look
+        }
 
         switch state {
         case .ready:
-            let k = still ? 0.5 : breath(Theme.Motion.readyPeriod)
-            look.fill = Theme.accent
-            look.scaleX = still ? 1 : 0.90 + 0.06 * k
-            look.opacity = 0.55 + 0.25 * Double(k)
-            look.glowRadius = 5
-            look.glowOpacity = 0.4
-            look.haloOpacity = 0.25
+            return apply(Bar.ready, fill: Theme.accent,
+                         t: still ? Bar.breathStill : breath(Theme.Motion.readyPeriod))
 
         case .listening:
-            look.fill = Theme.accentBright
-            look.scaleX = still ? 1 : 0.82 + 0.26 * loud
-            look.glowRadius = 12
-            look.glowOpacity = 0.9
-            look.haloOpacity = still ? 0.8 : 0.45 + 0.45 * Double(loud)
-            look.haloScale = still ? 1 : 0.9 + 0.22 * loud
-            look.reflectionOpacity = Theme.Bar.reflectionOpacity
+            var look = apply(Bar.listening, fill: Theme.accentBright, t: loud)
+            look.reflectionOpacity = Bar.reflectionOpacity
             look.reflection = reflection(loudness: loud, time: time, still: still)
+            return look
 
         case .thinking:
-            look.fill = Theme.accentDim
-            look.glowRadius = 7
-            look.glowOpacity = 0.5
-            look.haloOpacity = 0.35
-            // Across and off the bar in the first half of the loop, as the CSS background does
-            look.sweep = still ? 0.5 : CGFloat(cycle(Theme.Motion.thinkingPeriod)) * 2
+            var look = apply(Bar.thinking, fill: Theme.accentDim, t: .zero)
+            // Across the bar, then the next one, as the mockup's repeating gradient does
+            look.sweep = still ? Bar.sweepStill : CGFloat(cycle(Theme.Motion.thinkingPeriod)) * Bar.sweepRepeat
+            return look
 
         case .speaking:
-            look.fill = Theme.accentBright
-            look.scaleX = still ? 1 : 0.92 + 0.14 * loud
-            look.scaleY = still ? 1 : 1 + 0.5 * loud
-            look.glowRadius = 14
-            look.glowOpacity = 1
-            look.haloOpacity = still ? 1 : 0.6 + 0.4 * Double(loud)
-            look.haloScale = still ? 1 : 0.95 + 0.15 * loud
-            look.reflectionOpacity = Theme.Bar.reflectionOpacity
+            var look = apply(Bar.speaking, fill: Theme.accentBright, t: loud)
+            look.reflectionOpacity = Bar.reflectionOpacity
             look.reflection = reflection(loudness: loud, time: time, still: still)
+            return look
 
         case .asleep:
-            look.fill = Theme.accentDim
-            look.glowRadius = 3
-            look.glowOpacity = 0.25
+            return apply(Bar.asleep, fill: Theme.accentDim, t: .zero)
 
         case .marker:
-            break
+            return Look()
         }
-        return look
     }
 
-    // Each reflection bar rests at a quarter of its height and rises with the level, each on
-    // its own pace so they never move as one block
+    // Each reflection bar rests low and rises with the level, each swaying on its own pace
     private func reflection(loudness: CGFloat, time: TimeInterval, still: Bool) -> [CGFloat] {
-        Self.reflectionPeriods.map { period in
-            if still { return 0.6 }
+        Bar.reflectionPeriods.map { period in
+            if still { return Bar.reflectionStill }
             let phase = time.truncatingRemainder(dividingBy: period) / period
-            let wobble = CGFloat(0.6 + 0.4 * sin(2 * .pi * phase))
-            return 0.25 + 0.75 * loudness * wobble
+            let sway = 1 - Bar.reflectionSway + Bar.reflectionSway * CGFloat(sin(2 * .pi * phase))
+            return lerp(Bar.reflectionRest...1, loudness * sway)
         }
     }
 }
 
+private func lerp<T: BinaryFloatingPoint>(_ range: ClosedRange<T>, _ t: T) -> T {
+    range.lowerBound + (range.upperBound - range.lowerBound) * t
+}
+
 // Rises fast and falls slowly, the way a level meter reads naturally
 private final class LevelSmoother {
-    private var value: CGFloat = 0
+    private var value: CGFloat = .zero
 
     func next(_ target: CGFloat) -> CGFloat {
-        let rate: CGFloat = target > value ? 0.45 : 0.12
+        let rate = target > value ? Theme.Bar.levelRise : Theme.Bar.levelFall
         value += (target - value) * rate
         return value
     }
