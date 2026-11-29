@@ -96,8 +96,8 @@ struct ChatView: View {
 
     // MARK: Header
 
-    // The connection is a state like any other, so it takes that state's colour: cyan ready,
-    // purple while checking, red when the Pi cannot be reached
+    // Cyan while checking or online; offline is primary text with the warning triangle
+    // beside it, because colour no longer tells the states apart
     private var connectionColor: Color {
         switch service.connection {
         case .checking: return Theme.thinking
@@ -123,7 +123,17 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            RingNode(color: connectionColor)
+            // Offline is a different shape, not only different words: the warning triangle
+            if service.connection == .offline {
+                Image(systemName: Theme.warningSymbol)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 13, height: 13)
+                    .foregroundColor(Theme.textPrimary)
+                    .accessibilityHidden(true)
+            } else {
+                RingNode(color: connectionColor)
+            }
 
             Text("NOVA")
                 .novaFont(14, weight: .bold, design: .monospaced)
