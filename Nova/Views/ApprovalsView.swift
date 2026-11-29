@@ -10,7 +10,7 @@ final class ApprovalRouter: ObservableObject {
     // The request the push was about; the sheet scrolls to it and marks it.
     @Published var selectedID: Int?
 
-    // Both go through PushRouter, which shows them once the tab view is on screen
+    // Both go through PushRouter, which shows them once the home shell is on screen
     func open(approvalID: Int? = nil) {
         PushRouter.shared.deliver(.openApproval(id: approvalID))
     }
@@ -44,7 +44,7 @@ struct ApprovalsView: View {
         ZStack {
             Theme.background.ignoresSafeArea()
             VStack(spacing: 0) {
-                ScreenHeader(title: "APPROVALS")
+                ScreenHeader(title: "Approvals")
                 if let message {
                     Text(message)
                         .novaFont(11, design: .monospaced)

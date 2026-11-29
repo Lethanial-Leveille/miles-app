@@ -28,7 +28,7 @@ struct MemoryDetailView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: "MEMORY") {
+                ScreenHeader(title: "Memory") {
                     Button("EDIT") { isEditing = true }
                         .novaFont(11, weight: .bold, design: .monospaced)
                         .foregroundColor(Theme.accent)

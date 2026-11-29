@@ -1,12 +1,17 @@
 import SwiftUI
 
+// The Chat side of the home shell. HomeShell owns the ChatService, so Talk Mode talks into the
+// same conversation, and keeps this view mounted when Talk is showing, so the scroll position and
+// a half written message survive any number of switches. The shell's glass header sits above it;
+// the conversation scrolls under that header and fades out before it.
 struct ChatView: View {
-    @StateObject private var service = ChatService()
+    @ObservedObject var service: ChatService
+    // False while Talk is showing. Chat's mic only works while Chat is the visible side.
+    var isVisible: Bool = true
     @StateObject private var speech  = SpeechService()
     @AppStorage("autoSendOnStop") private var autoSend = false
 
     @State private var inputText = ""
-    @State private var talking = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -14,10 +19,6 @@ struct ChatView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                header
-
-                divider
-
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
@@ -50,6 +51,23 @@ struct ChatView: View {
                     .onChange(of: service.messages.last?.text) {
                         proxy.scrollTo("bottom")
                     }
+                    // Content passes under the glass header and fades out before it
+                    .novaScrollEdgeFade()
+                    #if DEBUG
+                    // -novaChatScrollTo 6 holds the thread with that message at the top edge,
+                    // so a screenshot can show one passing under the header
+                    .onChange(of: service.messages.count) { _, count in
+                        guard let index = DebugLaunch.chatScrollIndex, count > index else { return }
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(400))
+                            proxy.scrollTo(service.messages[index].id, anchor: .top)
+                        }
+                    }
+                    #endif
+                }
+
+                if service.connection == .offline {
+                    offlineLine
                 }
 
                 if let error = service.errorMessage {
@@ -69,8 +87,6 @@ struct ChatView: View {
                         .padding(.vertical, 6)
                 }
 
-                divider
-
                 inputBar
             }
         }
@@ -79,8 +95,11 @@ struct ChatView: View {
             await service.loadRecentConversation()
         }
         .sensoryFeedback(.impact(weight: .light), trigger: service.replyCount)
-        .fullScreenCover(isPresented: $talking) {
-            TalkView(chat: service)
+        // Leaving Chat for Talk puts the keyboard and the mic away; the draft stays
+        .onChange(of: isVisible) { _, visible in
+            guard !visible else { return }
+            typing = false
+            if speech.isRecording { speech.stopRecording() }
         }
         // Keep inputText in sync with the live speech transcript
         .onChange(of: speech.transcript) { _, newValue in
@@ -94,81 +113,29 @@ struct ChatView: View {
         }
     }
 
-    // MARK: Header
+    // MARK: Connection
 
-    // Cyan while checking or online; offline is primary text with the warning triangle
-    // beside it, because colour no longer tells the states apart
-    private var connectionColor: Color {
-        switch service.connection {
-        case .checking: return Theme.thinking
-        case .online:   return Theme.listening
-        case .offline:  return Theme.alert
-        }
-    }
-
-    // Neutral, because every colour in the app now means something
-    private var divider: some View {
-        Rectangle()
-            .frame(height: 1)
-            .foregroundColor(Theme.textMuted.opacity(0.18))
-    }
-
-    private var connectionLabel: String {
-        switch service.connection {
-        case .checking: return "CONNECTING..."
-        case .online:   return "ONLINE"
-        case .offline:  return "OFFLINE  TAP TO RETRY"
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            // Offline is a different shape, not only different words: the warning triangle
-            if service.connection == .offline {
+    // The old header's online and offline light is gone with the header. Offline is the only
+    // state that needs saying, in words with the warning symbol, and tapping it checks again.
+    private var offlineLine: some View {
+        Button {
+            Task { await service.checkConnection() }
+        } label: {
+            HStack(spacing: 8) {
                 Image(systemName: Theme.warningSymbol)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 13, height: 13)
-                    .foregroundColor(Theme.textPrimary)
+                    .fontWeight(Theme.Icon.weight)
                     .accessibilityHidden(true)
-            } else {
-                RingNode(color: connectionColor)
+                Text("Cannot reach Nova. Tap to try again.")
+                    .multilineTextAlignment(.leading)
             }
-
-            Text("NOVA")
-                .novaFont(14, weight: .bold, design: .monospaced)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(4)
-
-            Button {
-                Task { await service.checkConnection() }
-            } label: {
-                Text(connectionLabel)
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(connectionColor)
-                    .tracking(2)
-            }
-            .disabled(service.connection != .offline)
-
-            Spacer()
-
-            Button {
-                // Talk Mode brings its own microphone, and two recordings would fight over it
-                if speech.isRecording { speech.stopRecording() }
-                talking = true
-            } label: {
-                Image(systemName: "waveform")
-                    .novaFont(15, weight: .medium)
-                    .foregroundColor(Theme.accent)
-                    .frame(width: 38, height: 38)
-                    .overlay(Circle().stroke(Theme.accent.opacity(0.5), lineWidth: 1))
-                    .shadow(color: Theme.accentGlow, radius: 6)
-            }
-            .disabled(service.isResponding)
-            .accessibilityLabel("Talk Mode")
+            .novaCaption()
+            .foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch, alignment: .leading)
+            .padding(.horizontal, Theme.Space.margin)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .buttonStyle(.plain)
+        .transition(.opacity)
     }
 
     // MARK: Input bar
@@ -273,6 +240,3 @@ struct ChatView: View {
     }
 }
 
-#Preview {
-    ChatView()
-}

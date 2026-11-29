@@ -39,7 +39,7 @@ nonisolated enum PushRoute: Equatable, Sendable {
     case openApproval(id: Int?)
     // A problem in full
     case errorNote(title: String, detail: String, approvalID: Int?)
-    // One session, or the Sessions tab when the push did not say which
+    // One session, or the Sessions list when the push did not say which
     case session(id: Int)
     case sessionList
     // A lock screen button on a missed job
@@ -152,7 +152,7 @@ nonisolated enum PushRouting {
     }
 }
 
-// What is on screen over the tab view. One value, so two sheets can never be asked for at once:
+// What is on screen over the home shell. One value, so two sheets can never be asked for at once:
 // a new request replaces the old one.
 nonisolated enum PushPresentation: Equatable, Identifiable, Sendable {
     case approvals
@@ -187,15 +187,15 @@ nonisolated enum PushPresentation: Equatable, Identifiable, Sendable {
     }
 }
 
-// A tap is stored and consumed once, when the tab view is on screen. A tap that arrives on a
-// cold launch, before the login or before the tab view exists, waits here instead of being lost.
+// A tap is stored and consumed once, when the home shell is on screen. A tap that arrives on a
+// cold launch, before the login or before the home shell exists, waits here instead of being lost.
 nonisolated struct PushHold: Equatable {
     private(set) var held: PushRoute?
     private(set) var tabReady = false
     private(set) var presented: PushPresentation?
     // Counts presentations, so a late dismissal of an older sheet can be told from the current one
     private(set) var presentationSeq = 0
-    // Set when a push asked for the Sessions tab; the tab view switches and clears it
+    // Set when a push asked for the Sessions tab; the home shell opens Menu, then Sessions, and clears it
     private(set) var wantsList = false
 
     // The newest tap wins; none never replaces one that is waiting
@@ -204,7 +204,7 @@ nonisolated struct PushHold: Equatable {
         held = route
     }
 
-    // Returns the route it applied, nil when nothing was waiting or the tab view is not up
+    // Returns the route it applied, nil when nothing was waiting or the home shell is not up
     @discardableResult
     mutating func consume() -> PushRoute? {
         guard tabReady, let route = held else { return nil }
@@ -221,7 +221,7 @@ nonisolated struct PushHold: Equatable {
 
     mutating func tabAppeared() { tabReady = true }
 
-    // The tab view left (logout, an expired login): its sheet went with it
+    // The home shell left (logout, an expired login): its sheet went with it
     mutating func tabGone() {
         tabReady = false
         presented = nil

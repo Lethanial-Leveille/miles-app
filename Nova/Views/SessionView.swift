@@ -18,7 +18,7 @@ struct SessionView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: service.session?.typeLabel ?? "SESSION") {
+                ScreenHeader(title: service.session?.typeTitle ?? "Session") {
                     if service.isOpen {
                         Button {
                             confirmingClose = true

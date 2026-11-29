@@ -86,10 +86,10 @@ struct PushRouteChecks {
         precondition(PushPresentation.from(.decide(approvalID: 1, .skip)) == nil)
         precondition(PushPresentation.from(.sessionList) == nil)
 
-        // Held tap: cold launch, before the tab view exists
+        // Held tap: cold launch, before the home shell exists
         var hold = PushHold()
         hold.store(.openApproval(id: 7))
-        precondition(hold.consume() == nil)              // login or tab view not up: kept
+        precondition(hold.consume() == nil)              // login or home shell not up: kept
         precondition(hold.presented == nil)
         hold.tabAppeared()
         precondition(hold.consume() == .openApproval(id: 7))

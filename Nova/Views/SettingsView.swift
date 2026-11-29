@@ -49,106 +49,85 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Theme.background.ignoresSafeArea()
+        ZStack {
+            Theme.background.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 0) {
-                        pageHeader
+            ScrollView {
+                VStack(spacing: 0) {
+                    ScreenHeader(title: "Settings")
 
-                        sectionLabel("SYSTEM")
-                        systemStatusRow
-                        NavigationLink {
-                            SystemView()
-                        } label: {
-                            navRow(icon: "cpu", label: "DIAGNOSTICS", detail: "Services, uptime, temperature, latency")
-                        }
-
-                        sectionLabel("MEMORY BANK")
-                        NavigationLink {
-                            MemoriesView()
-                                .toolbar(.hidden, for: .navigationBar)
-                        } label: {
-                            navRow(icon: "brain", label: "MEMORIES", detail: memoriesDetail)
-                        }
-
-                        sectionLabel("APPROVALS")
-                        NavigationLink {
-                            ApprovalsView()
-                        } label: {
-                            navRow(icon: "checkmark.shield", label: "WAITING ON YOU",
-                                   detail: "Texts and Evallo edits the Mac will do only if you approve")
-                        }
-
-                        sectionLabel("PLANNING")
-                        NavigationLink {
-                            CalendarView()
-                        } label: {
-                            navRow(icon: "calendar", label: "YOUR WEEK", detail: "Every calendar, with edits on MILES")
-                        }
-                        NavigationLink {
-                            RemindersView()
-                        } label: {
-                            navRow(icon: "timer", label: "REMINDERS AND TIMERS", detail: remindersDetail)
-                        }
-                        NavigationLink {
-                            ListsView()
-                        } label: {
-                            navRow(icon: "checklist", label: "LISTS", detail: listsDetail)
-                        }
-
-                        sectionLabel("NOTIFICATIONS")
-                        testPushRow
-
-                        sectionLabel("PRESENCE")
-                        homeRow
-
-                        sectionLabel("HEALTH")
-                        healthRow
-
-                        sectionLabel("VOICE")
-                        autoSendRow
-
-                        sectionLabel("ACCOUNT")
-                        logoutRow
-
-                        sectionLabel("ABOUT")
-                        infoRow(icon: "app.badge", label: "NOVA", detail: "v\(appVersion)  M.I.L.E.S. Interface")
+                    sectionLabel("SYSTEM")
+                    systemStatusRow
+                    NavigationLink {
+                        SystemView()
+                    } label: {
+                        navRow(icon: "cpu", label: "DIAGNOSTICS", detail: "Services, uptime, temperature, latency")
                     }
-                    .padding(.bottom, 32)
-                    // onAppear rather than task, so the count updates after returning from Memory Bank
-                    .onAppear {
-                        Task { await loadPendingMemoryCount() }
-                        Task { await loadReminderCount() }
-                        Task { await loadPlanningCounts() }
-                        // The last crossing may have changed while another screen was up
-                        if !homeIsSetting { homeDetail = LocationService.statusLine() }
+
+                    sectionLabel("MEMORY BANK")
+                    NavigationLink {
+                        MemoriesView()
+                            .toolbar(.hidden, for: .navigationBar)
+                    } label: {
+                        navRow(icon: "brain", label: "MEMORIES", detail: memoriesDetail)
                     }
+
+                    sectionLabel("APPROVALS")
+                    NavigationLink {
+                        ApprovalsView()
+                    } label: {
+                        navRow(icon: "checkmark.shield", label: "WAITING ON YOU",
+                               detail: "Texts and Evallo edits the Mac will do only if you approve")
+                    }
+
+                    sectionLabel("PLANNING")
+                    NavigationLink {
+                        CalendarView()
+                    } label: {
+                        navRow(icon: "calendar", label: "YOUR WEEK", detail: "Every calendar, with edits on MILES")
+                    }
+                    NavigationLink {
+                        RemindersView()
+                    } label: {
+                        navRow(icon: "timer", label: "REMINDERS AND TIMERS", detail: remindersDetail)
+                    }
+                    NavigationLink {
+                        ListsView()
+                    } label: {
+                        navRow(icon: "checklist", label: "LISTS", detail: listsDetail)
+                    }
+
+                    sectionLabel("NOTIFICATIONS")
+                    testPushRow
+
+                    sectionLabel("PRESENCE")
+                    homeRow
+
+                    sectionLabel("HEALTH")
+                    healthRow
+
+                    sectionLabel("VOICE")
+                    autoSendRow
+
+                    sectionLabel("ACCOUNT")
+                    logoutRow
+
+                    sectionLabel("ABOUT")
+                    infoRow(icon: "app.badge", label: "NOVA", detail: "v\(appVersion)  M.I.L.E.S. Interface")
+                }
+                .padding(.bottom, 32)
+                // onAppear rather than task, so the count updates after returning from Memory Bank
+                .onAppear {
+                    Task { await loadPendingMemoryCount() }
+                    Task { await loadReminderCount() }
+                    Task { await loadPlanningCounts() }
+                    // The last crossing may have changed while another screen was up
+                    if !homeIsSetting { homeDetail = LocationService.statusLine() }
                 }
             }
-            .navigationBarHidden(true)
         }
+        .navigationBarHidden(true)
         .task { await loadStatus() }
-    }
-
-    // MARK: Page header
-
-    private var pageHeader: some View {
-        HStack {
-            Text("SETTINGS")
-                .novaFont(13, weight: .bold, design: .monospaced)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(4)
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .frame(height: 1)
-                .foregroundColor(Theme.textMuted.opacity(0.18))
-        }
     }
 
     // MARK: Row pieces

@@ -20,7 +20,7 @@ struct SystemView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: "SYSTEM") {
+                ScreenHeader(title: "Diagnostics") {
                     Button {
                         Task { await load() }
                     } label: {

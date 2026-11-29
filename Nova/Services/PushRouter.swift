@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 
 // The one place a tapped push or nova:// link is held and shown. The tap is stored here and
-// consumed once, when MainTabView is on screen; the sheet it opens is a single value, so the
+// consumed once, when HomeShell is on screen; the sheet it opens is a single value, so the
 // approvals, error and session screens can never be asked for at the same time.
 @MainActor
 final class PushRouter: ObservableObject {
@@ -28,7 +28,7 @@ final class PushRouter: ObservableObject {
         drain()
     }
 
-    // MainTabView is up. The short wait lets its first frame finish before a sheet is asked
+    // HomeShell is up. The short wait lets its first frame finish before a sheet is asked
     // for, because a sheet requested in the same pass that creates its view can be dropped.
     func tabAppeared() async {
         try? await Task.sleep(for: .milliseconds(350))
@@ -39,7 +39,7 @@ final class PushRouter: ObservableObject {
 
     func tabGone() {
         hold.tabGone()
-        PushLog.note("tab view gone, sheet cleared")
+        PushLog.note("home shell gone, sheet cleared")
     }
 
     func dismiss() { hold.dismiss() }

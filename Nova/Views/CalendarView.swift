@@ -28,7 +28,7 @@ struct CalendarView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: "YOUR WEEK")
+                ScreenHeader(title: "Your week")
 
                 if let lastResult {
                     banner(lastResult, color: Theme.accent)
@@ -190,7 +190,7 @@ private struct EventRow: View {
 
 // MARK: Editor
 
-private struct EventEditor: View {
+struct EventEditor: View {
     @Environment(\.dismiss) private var dismiss
     let event: CalendarEvent
     // Receives the Pi's sentence about what happened

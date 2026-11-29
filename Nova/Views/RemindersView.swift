@@ -17,7 +17,7 @@ struct RemindersView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: "REMINDERS")
+                ScreenHeader(title: "Reminders and timers")
 
                 if let actionError {
                     Text(actionError)

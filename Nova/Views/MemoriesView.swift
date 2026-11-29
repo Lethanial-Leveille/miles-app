@@ -89,20 +89,13 @@ struct MemoriesView: View {
     }
 
     private var header: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .novaFont(14, weight: .medium)
-                    .foregroundColor(Theme.accent)
-            }
-            .padding(.trailing, 8)
+        HStack(spacing: Theme.Space.gap) {
+            RoundIconButton(.back, accessibilityLabel: "Back", style: .glass) { dismiss() }
 
-            Text("MEMORY BANK")
-                .novaFont(13, weight: .bold, design: .monospaced)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(4)
+            Text("Memory")
+                .novaDisplay()
+                .foregroundStyle(Theme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             Button {
                 isAdding = true

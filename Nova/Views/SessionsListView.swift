@@ -2,20 +2,20 @@ import Combine
 import SwiftUI
 
 // Where a session push, a nova:// link, or a Shortcut lands. Built like ApprovalRouter: one shared
-// object the app delegate and onOpenURL can drive from outside SwiftUI, and that MainTabView
-// watches. It holds the request until the tab view is on screen, so a cold launch from a push,
+// object the app delegate and onOpenURL can drive from outside SwiftUI, and that HomeShell
+// watches. It holds the request until the home shell is on screen, so a cold launch from a push,
 // with the login still to come, opens the session once he is in.
 @MainActor
 final class SessionRouter: ObservableObject {
     static let shared = SessionRouter()
 
-    // Set by nova://sessions; MainTabView switches to the Sessions tab and clears it
+    // Set by nova://sessions; HomeShell opens Menu, then Sessions, and clears it
     @Published var wantsList = false
     // Bumped whenever a session changes, so an open list reloads
     @Published var revision = 0
 
     func open(sessionID: Int) {
-        // PushRouter holds it until the tab view is up and shows one sheet at a time, so a
+        // PushRouter holds it until the home shell is up and shows one sheet at a time, so a
         // session tap takes the place of an approvals one
         PushRouter.shared.deliver(.session(id: sessionID))
     }
@@ -70,26 +70,23 @@ struct SessionsListView: View {
     @State private var isStarting = false
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Theme.background.ignoresSafeArea()
-                VStack(spacing: 0) {
-                    header
-                    filterBar
-                    if let message {
-                        Text(message)
-                            .novaFont(12, design: .monospaced)
-                            .foregroundColor(Theme.textPrimary)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
-                            .onTapGesture { self.message = nil }
-                    }
-                    content
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                filterBar
+                if let message {
+                    Text(message)
+                        .novaFont(12, design: .monospaced)
+                        .foregroundColor(Theme.textPrimary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .onTapGesture { self.message = nil }
                 }
+                content
             }
-            .toolbar(.hidden, for: .navigationBar)
         }
         .task(id: TaskKey(filter: filter, revision: router.revision)) { await load() }
     }
@@ -131,33 +128,23 @@ struct SessionsListView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("SESSIONS")
-                .novaFont(13, weight: .bold, design: .monospaced)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(4)
-            Spacer()
+        ScreenHeader(title: "Sessions") {
             // Starts tonight's review by hand. The Pi hands back today's if one exists already.
             Button {
                 Task { await startNightlyReview() }
             } label: {
                 if isStarting {
                     ProgressView().tint(Theme.accent)
+                        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
                 } else {
                     Label("REVIEW", systemImage: "plus")
                         .novaFont(10, weight: .medium, design: .monospaced)
                         .foregroundColor(Theme.accent)
+                        .frame(minHeight: Theme.Size.minTouch)
                 }
             }
             .disabled(isStarting)
             .accessibilityLabel("Start the nightly review")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .frame(height: 1)
-                .foregroundColor(Theme.textMuted.opacity(0.18))
         }
     }
 

@@ -12,7 +12,7 @@ struct ListsView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: "LISTS")
+                ScreenHeader(title: "Lists")
 
                 if isLoading {
                     Spacer()
@@ -122,7 +122,7 @@ struct ListDetailView: View {
             Theme.background.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ScreenHeader(title: list.name.uppercased())
+                ScreenHeader(title: list.name)
 
                 if let actionError {
                     Text(actionError)

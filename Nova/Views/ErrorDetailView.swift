@@ -11,7 +11,7 @@ struct ErrorDetailView: View {
         ZStack {
             Theme.background.ignoresSafeArea()
             VStack(spacing: 0) {
-                ScreenHeader(title: "PROBLEM")
+                ScreenHeader(title: "Problem")
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(note.title.uppercased())
