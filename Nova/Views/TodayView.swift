@@ -58,8 +58,10 @@ struct TodayView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                // Rows are as tall as their content, so a small label does not get a 44 point row
+                .environment(\.defaultMinListRowHeight, 0)
                 .refreshable { await reload() }
-                .novaScrollEdgeFade()
+                .novaScrollEdgeFade(topMargin: Theme.Glass.todayTopMargin)
                 .novaHeaderBar {
                     VStack(spacing: 0) {
                         ScreenHeader(title: "Today", padded: false) {
@@ -257,7 +259,8 @@ struct TodayView: View {
 
         if tasks.refreshFailed {
             NoticeLine(text: "Could not refresh").todayRow()
-        } else if let message = tasks.message {
+        }
+        if let message = tasks.message {
             Button { tasks.dismissMessage() } label: {
                 NoticeLine(text: message)
                     .frame(minHeight: Theme.Size.minTouch)
@@ -551,6 +554,7 @@ private struct TaskLine: View {
         .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.quick, value: isDone)
         .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.quick, value: isSending)
         .accessibilityLabel(isDone ? "Reopen \(task.displayTitle)" : "Complete \(task.displayTitle)")
+        .accessibilityValue(spokenBadges)
     }
 
     @ViewBuilder
@@ -567,6 +571,20 @@ private struct TaskLine: View {
                 if task.daily { badge("Daily", color: Theme.textMuted, icon: "repeat") }
             }
         }
+    }
+
+    // What the badges say, for VoiceOver, with Sending when the Pi has not answered yet
+    private var spokenBadges: String {
+        var parts: [String] = []
+        if let due = task.dueDate {
+            parts.append("Due \(TaskDate.display(due))")
+        }
+        if task.overdue { parts.append("Overdue") }
+        if task.mustDo { parts.append("Must do") }
+        if task.hasBlock { parts.append("Has a calendar block") }
+        if task.daily { parts.append("Daily") }
+        if isSending { parts.append("Sending") }
+        return parts.joined(separator: ", ")
     }
 
     private func badge(_ text: String, color: Color, icon: String? = nil) -> some View {
