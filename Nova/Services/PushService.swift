@@ -195,6 +195,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        // The component gallery runs nothing that could reach the Pi
+        if GalleryLaunch.isRequested { return true }
+        #endif
         // A geofence crossing can be what launched the app, and is only delivered once the
         // monitor exists again
         Task { await LocationService.resume() }
