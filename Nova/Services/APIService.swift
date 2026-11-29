@@ -12,6 +12,10 @@ enum APIError: LocalizedError {
     case dayChanged
     // A session route answered 409: the session is closed or missed, so it is read only now
     case notOpen(String)
+    // A track row's assignment moved on since the list loaded; nothing was changed
+    case assignmentChanged
+    // The undo route refused (409 or 410) and said why
+    case undoRefused(String)
 
     var errorDescription: String? {
         switch self {
@@ -24,6 +28,8 @@ enum APIError: LocalizedError {
         case .rejected(let reason):     return reason
         case .dayChanged:                return "The day changed at 4 a.m. Nothing was changed."
         case .notOpen(let reason):      return reason
+        case .assignmentChanged:        return "This changed since the list loaded"
+        case .undoRefused(let reason):  return reason
         }
     }
 }
@@ -208,32 +214,90 @@ enum APIService {
         return try await perform(request)
     }
 
-    // where is "today" or "backlog"; dueDate is a plain yyyy-MM-dd string or nil
-    static func createTask(title: String, where place: String, dueDate: String?) async throws -> NovaTask {
-        let body: [String: Any] = [
-            "title": title,
-            "where": place,
-            "due_date": dueDate.map { $0 as Any } ?? NSNull(),
-        ]
-        let request = try await jsonRequest(path: "/tasks", method: "POST", body: body)
-        let response: TaskResponse = try await perform(request)
+    // repeat none puts it in "today" or "backlog" with an optional yyyy-MM-dd due date;
+    // daily and weekdays make a repeating task
+    static func createTask(title: String, repeat choice: TaskRepeat = .none, where place: String,
+                           dueDate: String?) async throws -> NovaTask {
+        guard let body = choice.createBody(title: title, place: place, dueDate: dueDate) else {
+            throw APIError.rejected("Pick at least one day.")
+        }
+        let response: TaskResponse = try await write(path: "/tasks", method: "POST", body: body,
+                                                     scope: "create")
         return response.task
     }
 
-    static func applyTaskAction(_ action: TaskRowAction) async throws -> NovaTask {
-        let request = try await jsonRequest(
-            path: "/tasks/\(action.taskID)/\(action.kind.rawValue)",
-            method: "POST", body: ["day": action.day])
-        let response: TaskResponse = try await perform(request, rules: .taskDayGuard)
-        return response.task
+    static func applyTaskAction(_ action: TaskRowAction) async throws -> TaskActionResponse {
+        try await write(path: "/tasks/\(action.taskID)/\(action.kind.rawValue)", method: "POST",
+                        body: action.body, scope: "task:\(action.taskID)", rules: .taskDayGuard)
     }
 
     // Clears the day and must do, and the Pi removes the task's MILES calendar block
     static func backlogTask(id: Int) async throws -> NovaTask {
-        var request = try await authenticatedRequest(path: "/tasks/\(id)/backlog")
-        request.httpMethod = "POST"
-        let response: TaskResponse = try await perform(request)
+        let response: TaskResponse = try await write(path: "/tasks/\(id)/backlog", method: "POST",
+                                                     body: nil, scope: "task:\(id)")
         return response.task
+    }
+
+    static func patchTask(id: Int, _ patch: TaskPatch) async throws -> TaskPatchResponse {
+        guard let body = patch.body else { throw APIError.rejected("Nothing was changed.") }
+        return try await write(path: "/tasks/\(id)", method: "PATCH", body: body, scope: "task:\(id)")
+    }
+
+    // Archives the task, keeping its history; undoable for 30 minutes
+    static func deleteTask(id: Int) async throws -> TaskDeleteResponse {
+        try await write(path: "/tasks/\(id)", method: "DELETE", body: nil, scope: "task:\(id)")
+    }
+
+    // Only the newest change can be undone. A refusal is undoRefused with the reason.
+    static func undoChange(id: Int) async throws -> TaskUndoResponse {
+        try await write(path: "/tasks/changes/\(id)/undo", method: "POST", body: nil,
+                        scope: "undo:\(id)", rules: .undo)
+    }
+
+    // MARK: Idempotency-Key
+
+    // Every Tasks write carries an Idempotency-Key. A key lives from the first attempt of an
+    // action until a write on the same scope (one task, the plus sheet, one undo) succeeds,
+    // so a retry after a lost answer sends the same key and the Pi replays what it did
+    // instead of acting twice. The Pi stores only successes, so reusing a key after a
+    // refusal runs the request again with every check.
+    enum WriteKeys {
+        private static var keys: [String: (scope: String, key: String)] = [:]
+        // Swapped by the checks to see which key a request got
+        static var make: () -> String = { UUID().uuidString }
+
+        static func key(for fingerprint: String, scope: String) -> String {
+            if let existing = keys[fingerprint] { return existing.key }
+            let key = make()
+            keys[fingerprint] = (scope, key)
+            return key
+        }
+
+        static func succeeded(scope: String) {
+            keys = keys.filter { $0.value.scope != scope }
+        }
+
+        static var pending: Int { keys.count }
+        static func reset() { keys = [:] }
+    }
+
+    // A keyed write. The body is serialized with sorted keys so a retry sends the same bytes,
+    // which the Pi hashes to match the stored answer.
+    private static func write<T: Decodable>(path: String, method: String, body: [String: Any]?,
+                                            scope: String, rules: StatusRules = .standard) async throws -> T {
+        var request = try await authenticatedRequest(path: path)
+        request.httpMethod = method
+        var bytes = Data()
+        if let body {
+            bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = bytes
+        }
+        let fingerprint = "\(method) \(path)\n" + String(decoding: bytes, as: UTF8.self)
+        request.setValue(WriteKeys.key(for: fingerprint, scope: scope), forHTTPHeaderField: "Idempotency-Key")
+        let result: T = try await perform(request, rules: rules)
+        WriteKeys.succeeded(scope: scope)
+        return result
     }
 
     // The Pi sends this phone its reminder and timer pushes once it knows the token
@@ -365,7 +429,7 @@ enum APIService {
         }
     }
 
-    static func chat(_ turn: ChatTurn) async throws -> (text: String, proposalReceipt: String?) {
+    static func chat(_ turn: ChatTurn) async throws -> (text: String, proposalReceipt: String?, link: TaskLink?) {
         var request = try await authenticatedRequest(path: "/chat")
         request.httpMethod = "POST"
         request.timeoutInterval = chatTimeout
@@ -378,7 +442,7 @@ enum APIService {
         // Server returns {"response": "..."}
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let text = json["response"] as? String {
-            return (text, json["proposal_receipt"] as? String)
+            return (text, json["proposal_receipt"] as? String, TaskLink(json: json["link"]))
         }
         throw APIError.decodingError("Unexpected response format from /chat.")
     }
@@ -390,7 +454,8 @@ enum APIService {
         case stage(String)    // what Nova is doing while a tool runs, "Checking your calendar"
         case reset            // drop everything streamed so far and start the reply over
         case closed(String)   // a session closed during this turn, with its summary; before done
-        case done(String, proposalReceipt: String?) // the whole reply, exactly as the Pi saved it to history
+        // the whole reply, exactly as the Pi saved it to history, and a recommendation's link
+        case done(String, proposalReceipt: String?, link: TaskLink?)
         case failure(String)  // the turn broke on the Pi. It is finished either way.
     }
 
@@ -459,7 +524,8 @@ enum APIService {
                         case "closed":
                             continuation.yield(.closed(value))
                         case "done":
-                            continuation.yield(.done(value, proposalReceipt: object["proposal_receipt"] as? String))
+                            continuation.yield(.done(value, proposalReceipt: object["proposal_receipt"] as? String,
+                                                     link: TaskLink(json: object["link"])))
                             continuation.finish()
                             return
                         case "error":
@@ -523,11 +589,16 @@ enum APIService {
     // open, and the screen turns read only on it. Every other status means what it does
     // everywhere else.
     private enum StatusRules {
-        case standard, session, taskDayGuard
+        case standard, session, taskDayGuard, undo
     }
 
     private static func check(_ response: URLResponse, data: Data, rules: StatusRules) throws {
-        if rules != .standard, let http = response as? HTTPURLResponse, http.statusCode == 409 {
+        if rules == .undo, let http = response as? HTTPURLResponse, [409, 410].contains(http.statusCode) {
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let detail = (object?["detail"] as? String) ?? ""
+            throw APIError.undoRefused(detail.isEmpty ? "Nothing was changed. That can't be undone now." : detail)
+        }
+        if rules != .standard, rules != .undo, let http = response as? HTTPURLResponse, http.statusCode == 409 {
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             if rules == .session {
                 let detail = (object?["detail"] as? String) ?? ""
@@ -535,6 +606,9 @@ enum APIService {
             }
             if object?["code"] as? String == "day_changed" {
                 throw APIError.dayChanged
+            }
+            if object?["code"] as? String == "assignment_changed" {
+                throw APIError.assignmentChanged
             }
         }
         try checkStatus(response, data: data)

@@ -169,7 +169,7 @@ struct TasksDayGuardChecks {
                 precondition(APIError.dayChanged.localizedDescription == "The day changed at 4 a.m. Nothing was changed.")
             }
             let result = try await APIService.applyTaskAction(.init(taskID: 8, day: oldDay, kind: kind))
-            precondition(result.id == 8)
+            precondition(result.task.id == 8 && result.changeId == nil)
         }
         do {
             _ = try await APIService.applyTaskAction(.init(taskID: 9, day: oldDay, kind: .reopen))
@@ -225,7 +225,7 @@ struct TasksDayGuardChecks {
     private static func checkOverlappingRefreshesAndRepeatedTaps() async {
         let firstLoad = Pause<TasksOverview>()
         let firstStarted = Pause<Void>()
-        let action = Pause<NovaTask>()
+        let action = Pause<TaskActionResponse>()
         let actionStarted = Pause<Void>()
         var fetches = 0
         var sent: [TaskRowAction] = []
@@ -257,7 +257,7 @@ struct TasksDayGuardChecks {
         firstLoad.resume(overview(oldDay))
         await earlier.value
         precondition(state.overview!.today == newDay)
-        action.resume(task(done: true))
+        action.resume(TaskActionResponse(task: task(done: true)))
         await mutation.value
         precondition(sent == [oldRow] && feedback == 1 && state.busy.isEmpty)
         precondition(fetches == 4 && state.message == nil && !state.isLoading)

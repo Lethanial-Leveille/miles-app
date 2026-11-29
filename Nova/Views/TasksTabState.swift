@@ -1,27 +1,106 @@
 import Foundation
 import Combine
 
+// The undo toast after a delete, a complete or a repeat edit. A plain value so its rules can
+// be checked without a clock: offer shows it, expire hides only the offer it was armed for,
+// and beginUndo hands out the change id once.
+struct UndoToastMachine: Equatable {
+    struct Offer: Equatable {
+        let changeID: Int
+        let text: String
+        let token: Int
+    }
+
+    enum Phase: Equatable {
+        case hidden
+        case offered(Offer)
+        case undoing(Offer)
+    }
+
+    static let seconds: Double = 5
+
+    private(set) var phase: Phase = .hidden
+    private var nextToken = 0
+
+    var offer: Offer? {
+        switch phase {
+        case .hidden: return nil
+        case .offered(let offer), .undoing(let offer): return offer
+        }
+    }
+
+    var isUndoing: Bool {
+        if case .undoing = phase { return true }
+        return false
+    }
+
+    // A newer change replaces the toast: only the newest change can be undone. A nil change
+    // id (nothing changed, as on a repeat) shows nothing. Returns the token to expire.
+    @discardableResult
+    mutating func offer(changeID: Int?, text: String) -> Int? {
+        guard let changeID, !isUndoing else { return nil }
+        nextToken += 1
+        phase = .offered(Offer(changeID: changeID, text: text, token: nextToken))
+        return nextToken
+    }
+
+    // The 5 seconds ran out. A toast offered since, or an undo already running, stays.
+    mutating func expire(token: Int) {
+        if case .offered(let offer) = phase, offer.token == token { phase = .hidden }
+    }
+
+    // The tap on Undo. Returns the change to undo, once.
+    mutating func beginUndo() -> Int? {
+        guard case .offered(let offer) = phase else { return nil }
+        phase = .undoing(offer)
+        return offer.changeID
+    }
+
+    mutating func finishUndo() {
+        phase = .hidden
+    }
+
+    mutating func dismiss() {
+        if case .offered = phase { phase = .hidden }
+    }
+}
+
 @MainActor
 final class TasksTabState: ObservableObject {
     @Published private(set) var overview: TasksOverview?
     @Published private(set) var isLoading = true
     @Published private(set) var loadError: String?
     @Published private(set) var busy: Set<Int> = []
+    @Published private(set) var toast = UndoToastMachine()
 
     @Published private var errorMessage: String?
     @Published private var dayChanged = false
     private var loadSequence = 0
 
     private let fetchOverview: () async throws -> TasksOverview
-    private let applyAction: (TaskRowAction) async throws -> NovaTask
+    private let applyAction: (TaskRowAction) async throws -> TaskActionResponse
     private let backlogTask: (Int) async throws -> NovaTask
+    private let patchTask: (Int, TaskPatch) async throws -> TaskPatchResponse
+    private let deleteTask: (Int) async throws -> TaskDeleteResponse
+    private let undoChange: (Int) async throws -> TaskUndoResponse
+    private let sleep: (Double) async -> Void
+
+    static let assignmentChangedMessage = "This changed since the list loaded"
 
     init(fetchOverview: @escaping () async throws -> TasksOverview = { try await APIService.fetchTasksOverview() },
-         applyAction: @escaping (TaskRowAction) async throws -> NovaTask = APIService.applyTaskAction,
-         backlogTask: @escaping (Int) async throws -> NovaTask = APIService.backlogTask(id:)) {
+         applyAction: @escaping (TaskRowAction) async throws -> TaskActionResponse = APIService.applyTaskAction,
+         backlogTask: @escaping (Int) async throws -> NovaTask = APIService.backlogTask(id:),
+         patchTask: @escaping (Int, TaskPatch) async throws -> TaskPatchResponse = { try await APIService.patchTask(id: $0, $1) },
+         deleteTask: @escaping (Int) async throws -> TaskDeleteResponse = APIService.deleteTask(id:),
+         undoChange: @escaping (Int) async throws -> TaskUndoResponse = APIService.undoChange(id:),
+         sleep: @escaping (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) {
         self.fetchOverview = fetchOverview
         self.applyAction = applyAction
         self.backlogTask = backlogTask
+        self.patchTask = patchTask
+        self.deleteTask = deleteTask
+        self.undoChange = undoChange
+        self.sleep = sleep
     }
 
     var message: String? {
@@ -58,16 +137,23 @@ final class TasksTabState: ObservableObject {
         isLoading = false
     }
 
-    func toggle(_ action: TaskRowAction, onComplete: () -> Void = {}) async {
+    func toggle(_ action: TaskRowAction, title: String = "the task", onComplete: () -> Void = {}) async {
         guard busy.insert(action.taskID).inserted else { return }
         defer { busy.remove(action.taskID) }
         dismissMessage()
         do {
-            _ = try await applyAction(action)
-            if action.kind == .complete { onComplete() }
+            let result = try await applyAction(action)
+            if action.kind == .complete {
+                onComplete()
+                offerUndo(result.changeId, "Completed \(title)")
+            }
         } catch APIError.dayChanged {
             dayChanged = true
             errorMessage = nil
+        } catch APIError.assignmentChanged {
+            // The track moved on since this row was drawn. Never retried: the reload shows
+            // what today asks for now.
+            errorMessage = Self.assignmentChangedMessage
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -85,5 +171,98 @@ final class TasksTabState: ObservableObject {
             errorMessage = error.localizedDescription
         }
         await load()
+    }
+
+    // Returns false when nothing was saved, so the row puts the old title back
+    @discardableResult
+    func rename(_ task: NovaTask, to title: String) async -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !task.isTrack, trimmed != task.title, TaskPatch.title(trimmed).body != nil else { return false }
+        guard busy.insert(task.id).inserted else { return false }
+        defer { busy.remove(task.id) }
+        dismissMessage()
+        var saved = false
+        do {
+            let result = try await patchTask(task.id, .title(trimmed))
+            saved = true
+            showCalendar(result.calendar)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await load()
+        return saved
+    }
+
+    func delete(_ task: NovaTask) async {
+        guard !task.isTrack, busy.insert(task.id).inserted else { return }
+        defer { busy.remove(task.id) }
+        dismissMessage()
+        do {
+            let result = try await deleteTask(task.id)
+            offerUndo(result.changeId, "Deleted \(task.displayTitle)")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await load()
+    }
+
+    // The detail sheet: new weekdays, or stop the repeat. Returns true when it was saved.
+    @discardableResult
+    func editRepeat(_ task: NovaTask, _ patch: TaskPatch) async -> Bool {
+        guard task.isRecurring, patch.body != nil, busy.insert(task.id).inserted else { return false }
+        defer { busy.remove(task.id) }
+        dismissMessage()
+        var saved = false
+        do {
+            let result = try await patchTask(task.id, patch)
+            saved = true
+            let words = patch == .stopRepeat ? "Stopped \(task.displayTitle)" : "Changed the days of \(task.displayTitle)"
+            offerUndo(result.changeId, words)
+            showCalendar(result.calendar)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await load()
+        return saved
+    }
+
+    // The toast's Undo. A 409 or 410 shows the Pi's reason; the list is read again either way.
+    func undo() async {
+        guard let changeID = toast.beginUndo() else { return }
+        dismissMessage()
+        do {
+            let result = try await undoChange(changeID)
+            errorMessage = result.said
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        toast.finishUndo()
+        await load()
+    }
+
+    func dismissToast() {
+        toast.dismiss()
+    }
+
+    private func offerUndo(_ changeID: Int?, _ text: String) {
+        guard let token = toast.offer(changeID: changeID, text: text) else { return }
+        Task {
+            await sleep(UndoToastMachine.seconds)
+            toast.expire(token: token)
+        }
+    }
+
+    // PATCH says only "not_moved" or "unknown" about a block; these are the backend's own
+    // words for those outcomes (tasks_view.block_sentence), without the day it cannot name.
+    static func calendarSentence(_ calendar: String?) -> String? {
+        switch calendar {
+        case "not_moved": return "Its calendar block is still on its old day; I couldn't move it."
+        case "unknown": return "I couldn't confirm whether its calendar block moved; check your calendar."
+        default: return nil
+        }
+    }
+
+    private func showCalendar(_ calendar: String?) {
+        if let sentence = Self.calendarSentence(calendar) { errorMessage = sentence }
     }
 }
