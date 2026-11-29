@@ -152,7 +152,7 @@ Nova is moving to design direction D (`docs/design/NOVA_DESIGN_SPEC.md`). Every 
 - **Glass on floating controls only.** Header buttons, the Talk and Chat switch, the input bar and a pinned approval card use the system iOS 26 glass. Content stays matte. Reduce Transparency gives the matte surface instead.
 - **Motion.** Springs and named timings from `Theme.Motion`. With Reduce Motion on, nothing loops and every change is a crossfade.
 
-Shared pieces live in `Nova/Components`: `PillButton`, `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel`, `LightBar`, and the glass controls in `Glass.swift`. A debug build launched with `-novaGallery` shows all of them with made up text and no network. Screens not yet restyled use the old names in `Theme.swift`, which now point into this palette.
+Shared pieces live in `Nova/Components`: `PillButton`, `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel`, `LightBar`, and the glass controls in `Glass.swift`. A debug build launched with `-novaGallery` shows all of them with made up text and no network. Further debug arguments open a section (`-novaGallerySection type`, `buttons`, `cards`, `bars` or `glass`), show one bar state alone (`-novaGalleryBar listening`), hold the fake level still (`-novaGalleryLevel 0.7`) and draw glass as its Reduce Transparency fallback (`-novaMatteGlass`). The header of `Nova/Debug/ComponentGallery.swift` lists them too. Screens not yet restyled use the old names in `Theme.swift`, which now point into this palette.
 
 A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally.
 

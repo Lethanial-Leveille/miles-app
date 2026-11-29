@@ -3,8 +3,9 @@ import SwiftUI
 import UIKit
 
 // Every direction D component on one screen, for screenshots and review. Debug builds only:
-// launch with -novaGallery to show it instead of the app. It never touches the network or the
-// Keychain, and all its text is made up.
+// launch with -novaGallery to show it instead of the app. It makes no network calls and all its
+// text is made up. The app's AuthManager is still created at launch, and its init checks whether
+// a login token is present in the Keychain (read only, no value is used); nothing else runs.
 //
 // -novaGallerySection type|buttons|cards|bars   opens scrolled to that section
 // -novaGalleryBar ready|listening|thinking|speaking|asleep|marker   shows that one bar alone
