@@ -100,7 +100,7 @@ struct TasksTabView: View {
         .overlay(alignment: .bottom) {
             Rectangle()
                 .frame(height: 1)
-                .foregroundColor(Theme.textSecondary.opacity(0.18))
+                .foregroundColor(Theme.textMuted.opacity(0.18))
         }
     }
 
@@ -155,7 +155,7 @@ struct TasksTabView: View {
     private func sectionHeader(_ text: String) -> some View {
         Text(text)
             .novaFont(10, weight: .medium, design: .monospaced)
-            .foregroundColor(Theme.textSecondary)
+            .foregroundColor(Theme.textMuted)
             .tracking(2)
             .textCase(nil)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +165,7 @@ struct TasksTabView: View {
     private var emptyRow: some View {
         Text("Nothing")
             .novaFont(12, design: .monospaced)
-            .foregroundColor(Theme.textSecondary)
+            .foregroundColor(Theme.textMuted)
             .listRowBackground(Theme.background)
             .listRowSeparator(.hidden)
     }
@@ -176,7 +176,7 @@ struct TasksTabView: View {
                     onRename: { await state.rename(task, to: $0) },
                     onRepeat: { repeatTask = task })
         .listRowBackground(Theme.background)
-        .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 toggle(task, action)
@@ -187,7 +187,7 @@ struct TasksTabView: View {
                     Label("Complete", systemImage: "checkmark")
                 }
             }
-            .tint(task.isDone ? Theme.textSecondary : Theme.done)
+            .tint(task.isDone ? Theme.textMuted : Theme.done)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // A track's task is the track's to remove, by voice or chat
@@ -205,7 +205,7 @@ struct TasksTabView: View {
                 } label: {
                     Label("Backlog", systemImage: "tray.and.arrow.down")
                 }
-                .tint(Theme.textSecondary)
+                .tint(Theme.textMuted)
             }
         }
     }
@@ -255,7 +255,7 @@ private struct TaskRowView: View {
                 } else {
                     Text(task.displayTitle)
                         .novaFont(14)
-                        .foregroundColor(task.isDone ? Theme.textSecondary : Theme.textPrimary)
+                        .foregroundColor(task.isDone ? Theme.textMuted : Theme.textPrimary)
                         .strikethrough(task.isDone)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
@@ -270,7 +270,7 @@ private struct TaskRowView: View {
                 if showTrackNote {
                     Text("This title comes from its track. Change the track by voice or chat.")
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .onTapGesture { showTrackNote = false }
                 }
                 badges
@@ -305,7 +305,7 @@ private struct TaskRowView: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .novaFont(14)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .frame(width: 32, height: 28)
             }
             .buttonStyle(.borderless)
@@ -346,7 +346,7 @@ private struct TaskRowView: View {
             HStack(spacing: 4) {
                 if let due = task.dueDate {
                     badge("Due \(TaskDate.display(due))",
-                          color: task.overdue ? Theme.alert : Theme.textSecondary)
+                          color: task.overdue ? Theme.alert : Theme.textMuted)
                 } else if task.overdue {
                     badge("Overdue", color: Theme.alert)
                 }
@@ -354,7 +354,7 @@ private struct TaskRowView: View {
                     badge("Must do", color: Theme.speaking)
                 }
                 if task.hasBlock {
-                    badge("Block", color: Theme.textSecondary, icon: "calendar")
+                    badge("Block", color: Theme.textMuted, icon: "calendar")
                 }
                 if task.daily {
                     // Opens the detail sheet that changes the days or stops the repeat
@@ -370,7 +370,7 @@ private struct TaskRowView: View {
                     .accessibilityLabel("Repeats \(task.repeatLabel ?? "daily"). Change")
                 }
                 if let track = task.track {
-                    badge(track.name, color: Theme.textSecondary, icon: "point.topleft.down.to.point.bottomright.curvepath")
+                    badge(track.name, color: Theme.textMuted, icon: "point.topleft.down.to.point.bottomright.curvepath")
                 }
             }
         }
@@ -433,7 +433,7 @@ private struct NewTaskSheet: View {
                     } footer: {
                         Text("\(title.unicodeScalars.count) of 200")
                             .novaFont(10, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                     }
                     .listRowBackground(Theme.surface)
 
@@ -450,7 +450,7 @@ private struct NewTaskSheet: View {
                     } header: {
                         Text("Repeat")
                             .novaFont(10, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                     }
                     .listRowBackground(Theme.surface)
 
@@ -497,7 +497,7 @@ private struct NewTaskSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") { Task { await submit() } }
-                        .foregroundColor(canSubmit ? Theme.accent : Theme.textSecondary)
+                        .foregroundColor(canSubmit ? Theme.accent : Theme.textMuted)
                         .disabled(!canSubmit)
                 }
             }
@@ -539,7 +539,7 @@ private struct WeekdayPicker: View {
                         .novaFont(13, weight: .bold, design: .monospaced)
                         .foregroundColor(on ? Theme.background : Theme.textPrimary)
                         .frame(width: 34, height: 34)
-                        .background(Circle().fill(on ? Theme.accent : Theme.textSecondary.opacity(0.2)))
+                        .background(Circle().fill(on ? Theme.accent : Theme.textMuted.opacity(0.2)))
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(item.name)
@@ -584,7 +584,7 @@ private struct RepeatSheet: View {
                             Text(task.repeatLabel ?? "Daily")
                                 .novaFont(11, design: .monospaced)
                         }
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                     }
                     .listRowBackground(Theme.surface)
 
@@ -593,7 +593,7 @@ private struct RepeatSheet: View {
                     } header: {
                         Text("Days")
                             .novaFont(10, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                     }
                     .listRowBackground(Theme.surface)
 
@@ -619,7 +619,7 @@ private struct RepeatSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     let ok = changed && !weekdays.isEmpty && !isSending
                     Button("Save") { Task { await send(.weekdays(Array(weekdays))) } }
-                        .foregroundColor(ok ? Theme.accent : Theme.textSecondary)
+                        .foregroundColor(ok ? Theme.accent : Theme.textMuted)
                         .disabled(!ok)
                 }
             }

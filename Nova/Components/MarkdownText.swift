@@ -36,7 +36,7 @@ struct MarkdownText: View {
 
         case .quote(let text):
             Text(inline(text))
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
                     Rectangle()
@@ -55,7 +55,7 @@ struct MarkdownText: View {
             .background(Theme.background)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(Theme.textSecondary.opacity(0.25), lineWidth: 1)
+                    .stroke(Theme.textMuted.opacity(0.25), lineWidth: 1)
             )
 
         case .rule:

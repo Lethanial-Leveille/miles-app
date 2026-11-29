@@ -70,7 +70,7 @@ struct TalkView: View {
                     Color.clear.frame(height: 0).id(TranscriptEdge.top)
                     Text(caption)
                         .novaFont(17)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
@@ -109,10 +109,10 @@ struct TalkView: View {
             } label: {
                 Image(systemName: "xmark")
                     .novaFont(13, weight: .medium)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .frame(width: 38, height: 38)
                     // A thin ring rather than a box: the whole screen is drawn in circles
-                    .overlay(Circle().stroke(Theme.textSecondary.opacity(0.4), lineWidth: 1))
+                    .overlay(Circle().stroke(Theme.textMuted.opacity(0.4), lineWidth: 1))
             }
             .accessibilityLabel("End Talk Mode")
         }

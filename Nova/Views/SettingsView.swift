@@ -147,7 +147,7 @@ struct SettingsView: View {
         .overlay(alignment: .bottom) {
             Rectangle()
                 .frame(height: 1)
-                .foregroundColor(Theme.textSecondary.opacity(0.18))
+                .foregroundColor(Theme.textMuted.opacity(0.18))
         }
     }
 
@@ -168,7 +168,7 @@ struct SettingsView: View {
     private var rowDivider: some View {
         Rectangle()
             .frame(height: 1)
-            .foregroundColor(Theme.textSecondary.opacity(0.14))
+            .foregroundColor(Theme.textMuted.opacity(0.14))
             .padding(.leading, 66)
     }
 
@@ -178,7 +178,7 @@ struct SettingsView: View {
         HStack {
             Text(title)
                 .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(3)
             Spacer()
         }
@@ -202,7 +202,7 @@ struct SettingsView: View {
                 if statusIsLoading {
                     Text("CONNECTING...")
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                 } else if let err = statusError {
                     Text(err)
                         .novaFont(10, design: .monospaced)
@@ -228,7 +228,7 @@ struct SettingsView: View {
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .novaFont(13)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
         }
         .padding(.horizontal, 20)
@@ -249,7 +249,7 @@ struct SettingsView: View {
                     .tracking(1)
                 Text(detail)
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
             // A link's label centres wrapped lines by default; settings rows read from the leading edge
             .multilineTextAlignment(.leading)
@@ -258,7 +258,7 @@ struct SettingsView: View {
 
             Image(systemName: "chevron.right")
                 .novaFont(11, weight: .medium)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
@@ -269,7 +269,7 @@ struct SettingsView: View {
 
     private func infoRow(icon: String, label: String, detail: String) -> some View {
         HStack(spacing: 14) {
-            ringIcon(icon, color: Theme.textSecondary)
+            ringIcon(icon, color: Theme.textMuted)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
@@ -278,7 +278,7 @@ struct SettingsView: View {
                     .tracking(1)
                 Text(detail)
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
             // Same leading edge as the link rows above
             .multilineTextAlignment(.leading)
@@ -303,7 +303,7 @@ struct SettingsView: View {
                     .tracking(1)
                 Text("Send transcript automatically when recording stops")
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
 
             Spacer()
@@ -333,7 +333,7 @@ struct SettingsView: View {
                         .tracking(1)
                     Text(testPushDetail)
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.leading)
                 }
 
@@ -362,7 +362,7 @@ struct SettingsView: View {
                         .tracking(1)
                     Text(homeDetail)
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.leading)
                 }
 
@@ -391,7 +391,7 @@ struct SettingsView: View {
                         .tracking(1)
                     Text(healthDetail)
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.leading)
                 }
 
@@ -415,7 +415,7 @@ struct SettingsView: View {
             }
         } label: {
             HStack(spacing: 14) {
-                ringIcon("rectangle.portrait.and.arrow.right", color: Theme.textSecondary)
+                ringIcon("rectangle.portrait.and.arrow.right", color: Theme.textMuted)
 
                 Text("LOG OUT")
                     .novaFont(12, weight: .bold, design: .monospaced)

@@ -111,7 +111,7 @@ struct SessionsListView: View {
                     if sessions.isEmpty {
                         Text(filter == .open ? "NOTHING OPEN" : "NONE")
                             .novaFont(12, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                             .tracking(3)
                             .padding(.top, 60)
                     }
@@ -157,7 +157,7 @@ struct SessionsListView: View {
         .overlay(alignment: .bottom) {
             Rectangle()
                 .frame(height: 1)
-                .foregroundColor(Theme.textSecondary.opacity(0.18))
+                .foregroundColor(Theme.textMuted.opacity(0.18))
         }
     }
 
@@ -177,12 +177,12 @@ struct SessionsListView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(session.typeLabel)
                     .novaFont(10, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .tracking(2)
                 Spacer()
                 Text(whenText(session))
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
             Text(session.title ?? session.purpose)
                 .novaFont(15)
@@ -191,12 +191,12 @@ struct SessionsListView: View {
             if session.title != nil {
                 Text(session.purpose)
                     .novaFont(12)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
             HStack {
                 Text(session.status.uppercased())
                     .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(session.isOpen ? Theme.listening : Theme.textSecondary)
+                    .foregroundColor(session.isOpen ? Theme.listening : Theme.textMuted)
                 Spacer()
                 if session.isOpen {
                     Button {

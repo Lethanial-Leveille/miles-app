@@ -121,7 +121,7 @@ extension TalkSession.Phase {
         case .listening, .waiting: return Theme.listening
         case .starting, .thinking: return Theme.thinking
         case .speaking:            return Theme.speaking
-        case .stopped:             return Theme.textSecondary
+        case .stopped:             return Theme.textMuted
         }
     }
 }

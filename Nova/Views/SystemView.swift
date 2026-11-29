@@ -26,7 +26,7 @@ struct SystemView: View {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .novaFont(13)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                     }
                     .accessibilityLabel("Refresh")
                 }
@@ -87,7 +87,7 @@ struct SystemView: View {
         let word = running.map { $0 ? "RUNNING" : "DOWN" } ?? "UNKNOWN"
         return HStack(spacing: 12) {
             Circle()
-                .strokeBorder(running == true ? Theme.accent : Theme.textSecondary, lineWidth: 1.5)
+                .strokeBorder(running == true ? Theme.accent : Theme.textMuted, lineWidth: 1.5)
                 .background(Circle().fill(running == true ? Theme.accent : .clear))
                 .frame(width: 9, height: 9)
                 .shadow(color: running == true ? Theme.accentGlow : .clear, radius: 4)
@@ -113,7 +113,7 @@ struct SystemView: View {
         HStack {
             Text(label)
                 .novaFont(11, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(1)
             Spacer()
             Text(value ?? "—")

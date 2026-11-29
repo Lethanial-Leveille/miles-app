@@ -50,7 +50,7 @@ struct MemoryDetailView: View {
                         if let head = versions.first {
                             Text(stamp("SAVED", head.createdDate) ?? "")
                                 .novaFont(9, design: .monospaced)
-                                .foregroundColor(Theme.textSecondary)
+                                .foregroundColor(Theme.textMuted)
                                 .tracking(1)
                                 .padding(.horizontal, 20)
                                 .padding(.top, 8)
@@ -71,7 +71,7 @@ struct MemoryDetailView: View {
                         } else if earlier.isEmpty {
                             Text("NEVER CHANGED")
                                 .novaFont(10, design: .monospaced)
-                                .foregroundColor(Theme.textSecondary)
+                                .foregroundColor(Theme.textMuted)
                                 .tracking(2)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 32)
@@ -107,22 +107,22 @@ struct MemoryDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(version.content)
                 .novaFont(14)
-                .foregroundColor(Theme.textSecondary)
-                .strikethrough(true, color: Theme.textSecondary.opacity(0.5))
+                .foregroundColor(Theme.textMuted)
+                .strikethrough(true, color: Theme.textMuted.opacity(0.5))
                 .textSelection(.enabled)
 
             Text([stamp("SAVED", version.createdDate), stamp("REPLACED", version.supersededDate)]
                     .compactMap { $0 }
                     .joined(separator: "  ·  "))
                 .novaFont(9, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
-            Rectangle().frame(height: 1).foregroundColor(Theme.textSecondary.opacity(0.14))
+            Rectangle().frame(height: 1).foregroundColor(Theme.textMuted.opacity(0.14))
         }
     }
 

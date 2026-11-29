@@ -27,7 +27,7 @@ struct MemoriesView: View {
 
                 Rectangle()
                     .frame(height: 1)
-                    .foregroundColor(Theme.textSecondary.opacity(0.18))
+                    .foregroundColor(Theme.textMuted.opacity(0.18))
 
                 if let actionError {
                     Text(actionError)
@@ -54,7 +54,7 @@ struct MemoriesView: View {
                     Spacer()
                     Text("NO MEMORIES STORED")
                         .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(3)
                     Spacer()
                 } else {
@@ -155,7 +155,7 @@ struct MemoriesView: View {
                             }
                         }
                         .listRowBackground(Theme.background)
-                        .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                         // Nova's guess is often almost right; fixing the wording is quicker than
                         // rejecting it and adding a new one
                         .swipeActions(edge: .leading) {
@@ -186,7 +186,7 @@ struct MemoriesView: View {
                             onKeepOne: { kept in keepOne(kept, of: pair) }
                         )
                         .listRowBackground(Theme.background)
-                        .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                     }
                 } header: {
                     sectionHeader("POSSIBLE DUPLICATES", count: pairs.count)
@@ -201,7 +201,7 @@ struct MemoriesView: View {
                         MemoryRow(memory: memory)
                     }
                     .listRowBackground(Theme.background)
-                    .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                    .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                     .onAppear {
                         if memory.id == memories.last?.id {
                             Task { await loadMore() }
@@ -231,12 +231,12 @@ struct MemoriesView: View {
         HStack {
             Text(title)
                 .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(3)
             Spacer()
             Text("\(count)")
                 .novaFont(9, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
@@ -421,11 +421,11 @@ private struct PendingRow: View {
             Button(action: onReject) {
                 Image(systemName: "xmark")
                     .novaFont(13, weight: .semibold)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .frame(width: 34, height: 34)
                     .overlay(
                         Circle()
-                            .stroke(Theme.textSecondary.opacity(0.5), lineWidth: 1)
+                            .stroke(Theme.textMuted.opacity(0.5), lineWidth: 1)
                     )
             }
             .buttonStyle(.borderless)
@@ -501,7 +501,7 @@ private struct DuplicatePairCard: View {
                     Spacer()
                     Button("CANCEL") { choosing = false }
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .buttonStyle(.borderless)
                 }
             } else {
@@ -541,7 +541,7 @@ private struct MemoryQuote: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(highlighted ? Theme.accent : Theme.textSecondary)
+                .foregroundColor(highlighted ? Theme.accent : Theme.textMuted)
                 .tracking(2)
             Text(content)
                 .novaFont(13)
@@ -576,7 +576,7 @@ private struct CardButton: View {
         Button(action: action) {
             Text(title)
                 .novaFont(10, weight: .bold, design: .monospaced)
-                .foregroundColor(quiet ? Theme.textSecondary : Theme.accent)
+                .foregroundColor(quiet ? Theme.textMuted : Theme.accent)
                 .tracking(1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -584,7 +584,7 @@ private struct CardButton: View {
                 .padding(.vertical, 9)
                 .overlay(
                     Capsule()
-                        .stroke((quiet ? Theme.textSecondary : Theme.accent).opacity(0.5), lineWidth: 1)
+                        .stroke((quiet ? Theme.textMuted : Theme.accent).opacity(0.5), lineWidth: 1)
                 )
         }
         .buttonStyle(.borderless)
@@ -605,7 +605,7 @@ private struct MemoryDetails: View {
         if !parts.isEmpty {
             Text(parts.joined(separator: "  ·  ").uppercased())
                 .novaFont(9, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(1)
         }
     }

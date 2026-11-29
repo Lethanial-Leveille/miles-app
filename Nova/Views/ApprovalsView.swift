@@ -61,7 +61,7 @@ struct ApprovalsView: View {
                     Spacer()
                     Text("NOTHING WAITING")
                         .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(3)
                     Spacer()
                 } else {
@@ -98,7 +98,7 @@ struct ApprovalsView: View {
                 if parts.count > 1 {
                     Text("MESSAGE \(i + 1) OF \(parts.count)")
                         .novaFont(9, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                 }
                 Text(part)
                     .novaFont(14)
@@ -116,11 +116,11 @@ struct ApprovalsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("REQUEST #\(a.id) · \(a.status.uppercased())")
                 .novaFont(10, weight: .medium, design: .monospaced)
-                .foregroundColor(a.status == "failed" ? Theme.alert : Theme.textSecondary)
+                .foregroundColor(a.status == "failed" ? Theme.alert : Theme.textMuted)
             if a.isText, let chat = a.chatName {
                 Text("TEXT TO \(chat.uppercased())")
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 messages(a)
             } else if a.isStatus || a.isRescheduleOffer {
                 followUpWords(a)
@@ -140,7 +140,7 @@ struct ApprovalsView: View {
             }
             Text("Nothing to decide: this request is \(a.status).")
                 .novaFont(10, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,17 +154,17 @@ struct ApprovalsView: View {
             if a.isText, let chat = a.chatName {
                 Text("TEXT TO \(chat.uppercased())")
                     .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 messages(a)
             } else if a.isStatus || a.isRescheduleOffer {
                 Text(a.isStatus ? "SESSION FOLLOW UP" : "RESCHEDULE")
                     .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 followUpWords(a)
             } else {
                 Text("EVALLO")
                     .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 Text(a.summary)
                     .novaFont(14)
                     .foregroundColor(Theme.textPrimary)
@@ -172,7 +172,7 @@ struct ApprovalsView: View {
             if let expires = a.expiresDate {
                 Text("Expires \(expires.formatted(date: .omitted, time: .shortened))")
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
             if a.isStatus || a.isRescheduleOffer {
                 followUpButtons(a)

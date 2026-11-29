@@ -29,7 +29,7 @@ struct HistoryView: View {
 
                 Rectangle()
                     .frame(height: 1)
-                    .foregroundColor(Theme.textSecondary.opacity(0.18))
+                    .foregroundColor(Theme.textMuted.opacity(0.18))
 
                 if let refreshError {
                     Text(refreshError)
@@ -62,7 +62,7 @@ struct HistoryView: View {
                     Spacer()
                     Text("NO HISTORY YET")
                         .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(3)
                     Spacer()
                 } else {
@@ -91,7 +91,7 @@ struct HistoryView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .novaFont(13)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 TextField("Search messages...", text: $searchText)
                     .novaFont(13, design: .monospaced)
                     .foregroundColor(Theme.textPrimary)
@@ -100,7 +100,7 @@ struct HistoryView: View {
                     Button { searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill")
                             .novaFont(13)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                     }
                 }
             }
@@ -128,7 +128,7 @@ struct HistoryView: View {
                             .accessibilityHint(expanded.contains(message.id) ? "Collapses the message" : "Shows the full message")
                             // Straight on black, told apart by hairlines, like every list now
                             .listRowBackground(Theme.background)
-                            .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                            .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                             .onAppear {
                                 // Trigger next page when near the bottom
                                 if message.id == displayed.suffix(5).first?.id {
@@ -147,7 +147,7 @@ struct HistoryView: View {
                 Section {
                     Text("\(displayed.count) of \(messages.count) loaded messages match")
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 8)
                         .listRowBackground(Color.clear)
@@ -182,7 +182,7 @@ struct HistoryView: View {
     private func dayHeader(_ title: String) -> some View {
         Text(title)
             .novaFont(9, weight: .medium, design: .monospaced)
-            .foregroundColor(Theme.textSecondary)
+            .foregroundColor(Theme.textMuted)
             .tracking(3)
             .padding(.horizontal, 20)
             .padding(.top, 14)
@@ -306,13 +306,13 @@ private struct HistoryRow: View {
                 Text(message.isUser ? "YOU" : "NOVA")
                     .novaFont(9, weight: .bold, design: .monospaced)
                     // Her colour at rest for her, grey for you: the same as her ring and your dot in chat
-                    .foregroundColor(message.isUser ? Theme.textSecondary : Theme.listening)
+                    .foregroundColor(message.isUser ? Theme.textMuted : Theme.listening)
                     .tracking(2)
 
                 if let date = message.date {
                     Text(Self.timeFormatter.string(from: date))
                         .novaFont(9, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                 }
             }
             .frame(width: labelWidth, alignment: .leading)
@@ -326,7 +326,7 @@ private struct HistoryRow: View {
 
             Image(systemName: sourceIcon)
                 .novaFont(10)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .padding(.top, 2)
         }
         .padding(.vertical, 8)

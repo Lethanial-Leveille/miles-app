@@ -62,7 +62,7 @@ struct CalendarView: View {
                                 if section.events.isEmpty {
                                     Text("Nothing scheduled")
                                         .novaFont(12, design: .monospaced)
-                                        .foregroundColor(Theme.textSecondary)
+                                        .foregroundColor(Theme.textMuted)
                                         .padding(.horizontal, 20)
                                         .padding(.vertical, 10)
                                 } else {
@@ -132,12 +132,12 @@ private struct EventRow: View {
                 // An accent edge marks what can be changed here
                 Rectangle()
                     .frame(width: 2)
-                    .foregroundColor(event.editable ? Theme.accent : Theme.textSecondary.opacity(0.3))
+                    .foregroundColor(event.editable ? Theme.accent : Theme.textMuted.opacity(0.3))
 
                 Text(timeText)
                     .novaFont(11, design: .monospaced)
                     .monospacedDigit()
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .frame(width: 72, alignment: .leading)
                     .padding(.top, 2)
 
@@ -149,7 +149,7 @@ private struct EventRow: View {
 
                     Text(details)
                         .novaFont(9, design: .monospaced)
-                        .foregroundColor(event.editable ? Theme.accent : Theme.textSecondary)
+                        .foregroundColor(event.editable ? Theme.accent : Theme.textMuted)
                         .tracking(1)
                 }
 
@@ -166,7 +166,7 @@ private struct EventRow: View {
             .padding(.vertical, 10)
             .padding(.leading, 20)
             .overlay(alignment: .bottom) {
-                Rectangle().frame(height: 1).foregroundColor(Theme.textSecondary.opacity(0.14))
+                Rectangle().frame(height: 1).foregroundColor(Theme.textMuted.opacity(0.14))
             }
         }
         .buttonStyle(.plain)
@@ -234,7 +234,7 @@ private struct EventEditor: View {
                     HStack {
                         Button("CANCEL") { dismiss() }
                             .novaFont(11, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                         Spacer()
                         Text("EDIT EVENT")
                             .novaFont(12, weight: .bold, design: .monospaced)
@@ -249,7 +249,7 @@ private struct EventEditor: View {
                             } else {
                                 Text("SAVE")
                                     .novaFont(11, weight: .bold, design: .monospaced)
-                                    .foregroundColor(canSave ? Theme.accent : Theme.textSecondary)
+                                    .foregroundColor(canSave ? Theme.accent : Theme.textMuted)
                             }
                         }
                         .disabled(!canSave)
@@ -266,7 +266,7 @@ private struct EventEditor: View {
                         .background(Theme.surface)
                         // Clipped first, or the fill's square corners show past the pill
                         .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Theme.textSecondary.opacity(0.25), lineWidth: 1))
+                        .overlay(Capsule().stroke(Theme.textMuted.opacity(0.25), lineWidth: 1))
 
                     if event.allDay {
                         note("An all day event can only have its title changed.")
@@ -306,7 +306,7 @@ private struct EventEditor: View {
                             .foregroundColor(Theme.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .overlay(Capsule().stroke(Theme.textSecondary.opacity(0.5), lineWidth: 1))
+                            .overlay(Capsule().stroke(Theme.textMuted.opacity(0.5), lineWidth: 1))
                     }
                     .disabled(isWorking)
                     .padding(.top, 16)
@@ -327,7 +327,7 @@ private struct EventEditor: View {
     private func fieldLabel(_ text: String) -> some View {
         Text(text)
             .novaFont(9, weight: .medium, design: .monospaced)
-            .foregroundColor(Theme.textSecondary)
+            .foregroundColor(Theme.textMuted)
             .tracking(3)
             .padding(.top, 4)
     }
@@ -335,7 +335,7 @@ private struct EventEditor: View {
     private func note(_ text: String) -> some View {
         Text(text)
             .novaFont(10, design: .monospaced)
-            .foregroundColor(Theme.textSecondary)
+            .foregroundColor(Theme.textMuted)
     }
 
     private func save() async {

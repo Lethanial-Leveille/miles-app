@@ -47,7 +47,7 @@ struct MemoryEditor: View {
                 HStack {
                     Button("CANCEL") { dismiss() }
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                     Spacer()
                     Text(title)
                         .novaFont(12, weight: .bold, design: .monospaced)
@@ -62,7 +62,7 @@ struct MemoryEditor: View {
                         } else {
                             Text("SAVE")
                                 .novaFont(11, weight: .bold, design: .monospaced)
-                                .foregroundColor(canSave ? Theme.accent : Theme.textSecondary)
+                                .foregroundColor(canSave ? Theme.accent : Theme.textMuted)
                         }
                     }
                     .disabled(!canSave)
@@ -97,7 +97,7 @@ struct MemoryEditor: View {
                     } label: {
                         Text("COMBINE BOTH")
                             .novaFont(10, weight: .bold, design: .monospaced)
-                            .foregroundColor(isDrafting ? Theme.textSecondary : Theme.accent)
+                            .foregroundColor(isDrafting ? Theme.textMuted : Theme.accent)
                             .tracking(2)
                     }
                     .disabled(isDrafting || isSaving)
@@ -107,12 +107,12 @@ struct MemoryEditor: View {
                      ? "Replaces both with this one. The older wording stays in its history."
                      : "Stored exactly as written. Nova treats it as something you told her.")
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
 
                 if let draftNote {
                     Text(draftNote)
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                 }
 
                 if let note {

@@ -63,7 +63,7 @@ struct ChatView: View {
                 if speech.permissionDenied {
                     Text("Microphone or speech recognition permission denied. Enable in Settings.")
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
@@ -110,7 +110,7 @@ struct ChatView: View {
     private var divider: some View {
         Rectangle()
             .frame(height: 1)
-            .foregroundColor(Theme.textSecondary.opacity(0.18))
+            .foregroundColor(Theme.textMuted.opacity(0.18))
     }
 
     private var connectionLabel: String {
@@ -176,9 +176,9 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "keyboard.chevron.compact.down")
                         .novaFont(14, weight: .medium)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .frame(width: 38, height: 38)
-                        .overlay(Circle().stroke(Theme.textSecondary.opacity(0.4), lineWidth: 1))
+                        .overlay(Circle().stroke(Theme.textMuted.opacity(0.4), lineWidth: 1))
                 }
                 .accessibilityLabel("Hide keyboard")
                 .transition(.opacity)
@@ -191,11 +191,11 @@ struct ChatView: View {
                 // A ring that lights cyan while recording: recording is listening
                 Image(systemName: speech.isRecording ? "mic.fill" : "mic")
                     .novaFont(15, weight: .medium)
-                    .foregroundColor(speech.isRecording ? Theme.listening : Theme.textSecondary)
+                    .foregroundColor(speech.isRecording ? Theme.listening : Theme.textMuted)
                     .frame(width: 38, height: 38)
                     .overlay(
                         Circle().stroke(
-                            speech.isRecording ? Theme.listening : Theme.textSecondary.opacity(0.4),
+                            speech.isRecording ? Theme.listening : Theme.textMuted.opacity(0.4),
                             lineWidth: speech.isRecording ? 1.5 : 1
                         )
                     )
@@ -203,7 +203,7 @@ struct ChatView: View {
                     .animation(.easeInOut(duration: 0.25), value: speech.isRecording)
             }
 
-            TextField("", text: $inputText, prompt: Text("Message Nova").foregroundColor(Theme.textSecondary), axis: .vertical)
+            TextField("", text: $inputText, prompt: Text("Message Nova").foregroundColor(Theme.textMuted), axis: .vertical)
                 .lineLimit(1...5)
                 .focused($typing)
                 .novaFont(15)
@@ -217,7 +217,7 @@ struct ChatView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 19)
                         .stroke(
-                            speech.isRecording ? Theme.listening.opacity(0.6) : Theme.textSecondary.opacity(0.25),
+                            speech.isRecording ? Theme.listening.opacity(0.6) : Theme.textMuted.opacity(0.25),
                             lineWidth: 1
                         )
                 )

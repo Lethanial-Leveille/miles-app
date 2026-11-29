@@ -28,7 +28,7 @@ struct LoginView: View {
 
                 Text("M.I.L.E.S. INTERFACE")
                     .novaFont(11, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .tracking(4)
                     .padding(.top, 6)
                     .padding(.bottom, 52)
@@ -66,7 +66,7 @@ struct LoginView: View {
                 } label: {
                     Text(showPassword ? "HIDE PASSWORD" : "USE PASSWORD")
                         .novaFont(11, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(2)
                 }
                 .padding(.top, 20)
@@ -76,7 +76,7 @@ struct LoginView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("ACCESS CODE")
                             .novaFont(10, weight: .medium, design: .monospaced)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                             .tracking(3)
 
                         SecureField("", text: $password)

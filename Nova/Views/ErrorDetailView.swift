@@ -42,9 +42,9 @@ struct ErrorDetailView: View {
             if let a = approval {
                 Text("REQUEST #\(a.id) · \(a.status.uppercased())")
                     .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                 if let chat = a.chatName {
-                    Text("To \(chat)").novaFont(12).foregroundColor(Theme.textSecondary)
+                    Text("To \(chat)").novaFont(12).foregroundColor(Theme.textMuted)
                 }
                 ForEach(Array(a.messages.enumerated()), id: \.offset) { _, part in
                     Text(part)
@@ -58,13 +58,13 @@ struct ErrorDetailView: View {
                 if let result = a.result {
                     Text(result)
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .textSelection(.enabled)
                 }
             } else if let loadError {
                 Text("Request #\(id) could not be loaded: \(loadError)")
                     .novaFont(11, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             } else {
                 ProgressView().tint(Theme.accent)
             }

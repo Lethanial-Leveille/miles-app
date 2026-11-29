@@ -23,7 +23,7 @@ struct ThreadMessage: View {
     private var node: some View {
         if isUser {
             Circle()
-                .fill(Theme.textSecondary.opacity(0.7))
+                .fill(Theme.textMuted.opacity(0.7))
                 .frame(width: 7, height: 7)
         } else {
             RingNode(color: nodeColor)
@@ -33,7 +33,7 @@ struct ThreadMessage: View {
     // Cyan for every reply for now. Green for "something was saved" needs the Pi to say when a
     // tool finished, which it does not yet
     private var nodeColor: Color {
-        message.text.isEmpty ? Theme.textSecondary : Theme.listening
+        message.text.isEmpty ? Theme.textMuted : Theme.listening
     }
 
     // MARK: The message
@@ -44,7 +44,7 @@ struct ThreadMessage: View {
             // Nova chose not to answer, which is worth saying instead of leaving a gap
             Text("NOVA STAYED QUIET")
                 .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
                 .tracking(2)
                 .padding(.top, 2)
         } else {
@@ -52,7 +52,7 @@ struct ThreadMessage: View {
                 if !isUser {
                     Text("NOVA")
                         .novaFont(9, weight: .bold, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(2)
                 }
 
@@ -78,12 +78,12 @@ struct ThreadMessage: View {
                 HStack(spacing: 6) {
                     Text(formattedTime)
                         .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
 
                     if message.fromRoom {
                         Image(systemName: "hifispeaker.fill")
                             .novaFont(8)
-                            .foregroundColor(Theme.textSecondary)
+                            .foregroundColor(Theme.textMuted)
                             .accessibilityLabel("Said in the room")
                     }
                 }

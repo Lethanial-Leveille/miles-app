@@ -56,7 +56,7 @@ struct SessionView: View {
                 } else if !service.isLoading {
                     Text(readOnlyLabel)
                         .novaFont(10, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(2)
                         .padding(.vertical, 14)
                 }
@@ -85,7 +85,7 @@ struct SessionView: View {
     private var divider: some View {
         Rectangle()
             .frame(height: 1)
-            .foregroundColor(Theme.textSecondary.opacity(0.18))
+            .foregroundColor(Theme.textMuted.opacity(0.18))
     }
 
     private func purposeBar(_ session: Session) -> some View {
@@ -97,11 +97,11 @@ struct SessionView: View {
             }
             Text(session.purpose)
                 .novaFont(13)
-                .foregroundColor(Theme.textSecondary)
+                .foregroundColor(Theme.textMuted)
             if let day = session.forDay {
                 Text(SessionTime.dayText(day))
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,13 +155,13 @@ struct SessionView: View {
             HStack {
                 Text(session.status == "missed" ? "MISSED" : "SUMMARY")
                     .novaFont(9, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
                     .tracking(2)
                 Spacer()
                 if let closed = session.closed {
                     Text(SessionTime.momentText(closed))
                         .novaFont(9, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                 }
             }
             if let summary = session.summary, !summary.isEmpty {
@@ -172,7 +172,7 @@ struct SessionView: View {
             } else {
                 Text(session.status == "missed" ? "Nothing was said in this one." : "No summary was written.")
                     .novaFont(13)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
         }
         .padding(14)
@@ -202,7 +202,7 @@ struct SessionView: View {
                     .foregroundColor(Theme.alert)
             }
             HStack(spacing: 8) {
-                TextField("", text: $inputText, prompt: Text("Reply").foregroundColor(Theme.textSecondary), axis: .vertical)
+                TextField("", text: $inputText, prompt: Text("Reply").foregroundColor(Theme.textMuted), axis: .vertical)
                     .lineLimit(1...5)
                     .focused($typing)
                     .novaFont(15)
@@ -214,7 +214,7 @@ struct SessionView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 19))
                     .overlay(
                         RoundedRectangle(cornerRadius: 19)
-                            .stroke(Theme.textSecondary.opacity(0.25), lineWidth: 1)
+                            .stroke(Theme.textMuted.opacity(0.25), lineWidth: 1)
                     )
                     // Same return key rule as the main chat: one newline typed at the end sends
                     .onChange(of: inputText) { oldValue, newValue in

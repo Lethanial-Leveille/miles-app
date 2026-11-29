@@ -30,11 +30,11 @@ struct ListsView: View {
                     Spacer()
                     Text("NO LISTS YET")
                         .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(3)
                     Text("Ask Nova to add something to a list, like eggs to your grocery list")
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.center)
                         .padding(.top, 8)
                         .padding(.horizontal, 32)
@@ -48,7 +48,7 @@ struct ListsView: View {
                                 ListRow(list: list)
                             }
                             .listRowBackground(Theme.background)
-                            .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                            .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                         }
                     }
                     .listStyle(.plain)
@@ -95,7 +95,7 @@ private struct ListRow: View {
 
             Text(list.unchecked == 0 ? "DONE" : "\(list.unchecked) LEFT")
                 .novaFont(10, design: .monospaced)
-                .foregroundColor(list.unchecked == 0 ? Theme.done : Theme.textSecondary)
+                .foregroundColor(list.unchecked == 0 ? Theme.done : Theme.textMuted)
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
@@ -160,7 +160,7 @@ struct ListDetailView: View {
                 if toGet.isEmpty {
                     Text("NOTHING LEFT TO GET")
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(2)
                         .padding(.vertical, 10)
                         .listRowBackground(Theme.background)
@@ -223,7 +223,7 @@ struct ListDetailView: View {
             ItemRow(item: item)
         }
         .listRowBackground(Theme.background)
-        .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
         .accessibilityHint(item.checked ? "Puts it back on the list" : "Checks it off")
     }
 
@@ -294,8 +294,8 @@ private struct ItemRow: View {
 
             Text(item.text)
                 .novaFont(14)
-                .foregroundColor(item.checked ? Theme.textSecondary : Theme.textPrimary)
-                .strikethrough(item.checked, color: Theme.textSecondary)
+                .foregroundColor(item.checked ? Theme.textMuted : Theme.textPrimary)
+                .strikethrough(item.checked, color: Theme.textMuted)
                 .lineLimit(3)
 
             Spacer(minLength: 8)
@@ -303,7 +303,7 @@ private struct ItemRow: View {
             if item.checked, let when = item.checkedDate {
                 Text(Self.when(when))
                     .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textSecondary)
+                    .foregroundColor(Theme.textMuted)
             }
         }
         .padding(.vertical, 6)

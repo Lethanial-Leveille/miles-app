@@ -44,11 +44,11 @@ struct RemindersView: View {
                     Spacer()
                     Text("NOTHING PENDING")
                         .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .tracking(3)
                     Text("Ask Nova to set a timer or remind you of something")
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.center)
                         .padding(.top, 8)
                         .padding(.horizontal, 32)
@@ -80,14 +80,14 @@ struct RemindersView: View {
                 ForEach(rows) { reminder in
                     ReminderRow(reminder: reminder)
                         .listRowBackground(Theme.background)
-                        .listRowSeparatorTint(Theme.textSecondary.opacity(0.14))
+                        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button {
                                 cancel(reminder)
                             } label: {
                                 Label("Cancel", systemImage: "xmark")
                             }
-                            .tint(Theme.textSecondary)
+                            .tint(Theme.textMuted)
                         }
                 }
             } header: {
@@ -159,7 +159,7 @@ private struct ReminderRow: View {
                 } else {
                     Text(when(due))
                         .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textSecondary)
+                        .foregroundColor(Theme.textMuted)
                         .multilineTextAlignment(.trailing)
                 }
             }
