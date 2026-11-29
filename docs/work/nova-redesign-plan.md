@@ -183,6 +183,21 @@ Glass (spec addition, Nov 28)
   every piece with a screenshot of content scrolled under the glass and one with Reduce
   Transparency on.
 
+Mockup corrections (Nov 29; the spec section of the same name wins over any mockup)
+- Talk and Chat (piece 3): the bar and its glow are drawn above all content during the travel and
+  never pass over readable text; the marker slot leaves room for it. UI test: at sampled frames of
+  both transitions, the bar's frame does not intersect any message text frame.
+- Approvals follow up card (piece 4): the confirm replaces the Completed, Canceled, Skip for now
+  row; Go back restores it. UI test: the row's buttons and the confirm's buttons never exist on
+  screen at the same time, before, during and after the swap, and Go back brings the row back.
+- Unlock (piece 5): the greeting and status line appear only after the enclosure has faded; no
+  prototype replay or preview controls. UI test: the greeting is not hittable or visible while the
+  enclosure is on screen, and its frame never intersects the enclosure's.
+- Copy: reminder drafts read only, Today's button "Add a task", Lethanial everywhere including
+  Settings, Ready line "Tap anywhere to talk".
+
+The app targets iOS 26 only (changed Nov 29): no fallback for older versions.
+
 Also every piece: Reduce Motion gives crossfades only and no loops; Dynamic Type up to
 accessibility3 without clipping; every touch target at least 44 points; system sheets, alerts and
 keyboard left at their iOS 26 default look.

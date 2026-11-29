@@ -73,6 +73,15 @@ One object that persists across the app. It is the same bar as the desk enclosur
 
 Icon2 shows three options; Lethanial picks one. Build it layered in Icon Composer so iOS supplies the glass, dark and tinted variants.
 
+## Mockup corrections (Nov 29)
+
+Where a mockup conflicts with this spec, the plan or these notes, the mockup is wrong.
+
+- Flow2: literal `{{small}}` text and any moment where the bar or its glow sits behind a chat message are prototype glitches. During Talk to Chat and back, the bar is always in front and never overlaps readable text.
+- Approvals2: the "Are you sure?" confirm replaces the Completed, Canceled and Skip for now row inside the card. They are never visible together. Go back restores the row.
+- Unlock2: the greeting and status line appear only after the enclosure has faded. Nothing overlaps the enclosure. "Replay the unlock" and "Tap to preview the unlock" are prototype controls and do not exist in the app.
+- Already decided: reminder drafts are read only (no "Edit any of them"); other calendars are muted grey; Today's bottom button reads "Add a task"; the name is Lethanial everywhere, Settings included; the Ready line is "Tap anywhere to talk".
+
 ## Known gaps to flag, not invent
 
 - The Chats list needs multiple chat threads on the backend, which do not exist yet. Until then show the existing History there.
