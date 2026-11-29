@@ -20,13 +20,20 @@ struct Card<Content: View>: View {
 }
 
 // Something waiting on his tap: the dark teal card with the cyan hairline and a cyan label
+// Pinned over Talk or Chat it floats, so it sits on glass; in a list it stays matte.
 struct ApprovalCard<Content: View>: View {
     let label: String
+    var pinned: Bool = false
     @ViewBuilder var content: () -> Content
 
-    init(label: String, @ViewBuilder content: @escaping () -> Content) {
+    init(label: String, pinned: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.label = label
+        self.pinned = pinned
         self.content = content
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
     }
 
     var body: some View {
@@ -36,11 +43,22 @@ struct ApprovalCard<Content: View>: View {
         }
         .padding(Theme.Space.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.approvalBackground,
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .modifier(ApprovalSurface(pinned: pinned, shape: shape))
         .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .strokeBorder(Theme.approvalBorder, lineWidth: Theme.Size.hairline)
+            shape.strokeBorder(Theme.approvalBorder, lineWidth: Theme.Size.hairline)
+        }
+    }
+}
+
+private struct ApprovalSurface: ViewModifier {
+    let pinned: Bool
+    let shape: RoundedRectangle
+
+    func body(content: Content) -> some View {
+        if pinned {
+            content.novaGlass(in: shape, matte: Theme.approvalBackground)
+        } else {
+            content.background(Theme.approvalBackground, in: shape)
         }
     }
 }
