@@ -144,21 +144,17 @@ Nova talks to the Pi at `https://miles.lethanial.com` over HTTPS through a Cloud
 
 ## Design System
 
-Nova uses a strict palette enforced via `Theme.swift`:
+Nova is moving to design direction D (`docs/design/NOVA_DESIGN_SPEC.md`). Every colour, size, radius and timing lives in `Theme.swift`, and views never write their own.
 
-- **Background**: pure black, so on the OLED screen everything lit floats on switched off pixels
-- **Text**: off white, with a muted cyan grey for secondary text
-- **Colour means state, never decoration.** Each of Nova's states owns one colour, and a colour only appears when its state is true:
+- **One cyan.** Accent `#5EE6FF` on graphite `#0A0C0E`, with surfaces `#15181B` and `#1B2024`. Done is cyan too. A failure is said in words beside a warning triangle in primary text, never in red or green.
+- **Type.** Space Grotesk Medium for the wordmark, the Talk line and screen titles; Inter for everything else. Both are bundled under `Nova/Fonts` with their OFL licences, and both scale with Dynamic Type.
+- **The light bar.** One lit line is Nova: it breathes when ready, follows his voice while listening, carries a travelling light while she thinks, and pulses with her voice while she speaks. It sleeps before Face ID and becomes a small marker beside her messages in Chat.
+- **Glass on floating controls only.** Header buttons, the Talk and Chat switch, the input bar and a pinned approval card use the system iOS 26 glass. Content stays matte. Reduce Transparency gives the matte surface instead.
+- **Motion.** Springs and named timings from `Theme.Motion`. With Reduce Motion on, nothing loops and every change is a crossfade.
 
-| State | Colour |
-|-------|--------|
-| Listening, and the app at rest | Cyan `#00E5FF` |
-| Thinking, a tool is running | Purple `#A066FF` |
-| Speaking | Orange `#FF8A2A` |
-| Alert: a reminder, or a problem | Red `#FF3B4E` |
-| Done: something was saved or set | Green `#3CDD64` |
+Shared pieces live in `Nova/Components`: `PillButton`, `Card`, `ApprovalCard`, `RoundIconButton`, `SectionLabel`, `LightBar`, and the glass controls in `Glass.swift`. A debug build launched with `-novaGallery` shows all of them with made up text and no network. Screens not yet restyled use the old names in `Theme.swift`, which now point into this palette.
 
-A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally. Every font goes through a `novaFont` modifier that scales with Dynamic Type.
+A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally.
 
 The app icon is a custom voice waveform mark (six bars on pure black), and the same six bars animate on the login screen and in Talk Mode.
 
@@ -192,7 +188,18 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── NovaTypingIndicator.swift # Nova thinking: a purple ring on the thread
 │   ├── TalkWaveform.swift     # The six bars, driven by audio level
 │   ├── MemoryEditor.swift
-│   └── ScreenHeader.swift
+│   ├── ScreenHeader.swift
+│   ├── SectionLabel.swift     # The small uppercase label above a group
+│   ├── PillButton.swift       # Primary, secondary and large pill buttons
+│   ├── Card.swift             # Card and ApprovalCard
+│   ├── RoundIconButton.swift  # The 44 point round header button
+│   ├── Glass.swift            # Glass for floating controls, GlassSwitch, GlassInputBar
+│   ├── LightBar.swift         # The light bar in every state
+│   └── LightBarState.swift    # Its states, and Talk's phase mapped onto them
+│
+├── Fonts/                     # Space Grotesk and Inter, with their OFL licences
+├── Debug/
+│   └── ComponentGallery.swift # Debug builds only, behind -novaGallery
 │
 ├── Services/
 │   ├── APIService.swift       # Every route, SSE parsing, 401 handling
@@ -205,14 +212,15 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── HealthService.swift    # Reads HealthKit and sends a copy to the Pi
 │   ├── SpeechService.swift    # SFSpeechRecognizer, on device only
 │   ├── TalkSession.swift      # The Talk Mode loop
+│   ├── TalkPhase.swift        # Where a Talk turn is
 │   ├── TalkTiming.swift       # Per turn latency line for the console
 │   └── VoicePlayer.swift      # Streams Nova's voice as it arrives, awaitable
 │
 ├── Models/                    # Codable structs for API responses
 │
 └── Utilities/
-    ├── Theme.swift            # Color tokens
-    ├── ScaledFont.swift       # novaFont, Dynamic Type
+    ├── Theme.swift            # Colour, type, spacing, radii and Motion tokens
+    ├── ScaledFont.swift       # novaFont, novaText, novaDisplay, Dynamic Type
     ├── MarkdownParser.swift   # Markdown to blocks, Foundation only
     ├── KeychainHelper.swift   # Keychain wrapper, biometry gated items
     ├── ServerDate.swift       # The backend's timestamps
