@@ -29,9 +29,9 @@ extension View {
 
     // The same fade for a screen that wants its first row close under the header: a small top
     // margin, and the top ramp driven by how far the content has scrolled. At rest nothing is
-    // dimmed (the content sits clear of the header); as it scrolls toward the header the ramp
-    // fades in over Theme.Glass.edgeFade points of scrolling, so content leaving under the glass
-    // is always clear by the time it reaches the bar's edge.
+    // dimmed (the content sits clear of the header). As it scrolls, the ramp fades in over the
+    // first Theme.Glass.edgeFade points of scrolling; only once that is complete is content fully
+    // clear at the bar's edge, and until then a row passing under the header is partly visible.
     func novaScrollEdgeFade(topMargin: CGFloat) -> some View {
         modifier(ScrollDrivenTopFade(topMargin: topMargin))
     }
@@ -77,19 +77,20 @@ extension View {
 
 private struct ScrollDrivenTopFade: ViewModifier {
     let topMargin: CGFloat
-    // How far the content has scrolled from rest, in points
-    @State private var scrolled: CGFloat = 0
+    // How far the top ramp has come in: 0 at rest, 1 after edgeFade points of scrolling
+    @State private var ramp: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
             .contentMargins(.top, topMargin, for: .scrollContent)
             .contentMargins(.bottom, Theme.Glass.edgeFade, for: .scrollContent)
+            // Clamped in the transform, so the action only fires within the first edgeFade of scroll
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+                min(max(0, geometry.contentOffset.y + geometry.contentInsets.top) / Theme.Glass.edgeFade, 1)
             } action: { _, new in
-                scrolled = new
+                ramp = new
             }
-            .mask { ScrollEdgeMask(topFade: min(scrolled / Theme.Glass.edgeFade, 1)) }
+            .mask { ScrollEdgeMask(topFade: ramp) }
     }
 }
 
