@@ -198,6 +198,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #if DEBUG
         // The component gallery runs nothing that could reach the Pi
         if GalleryLaunch.isRequested { return true }
+        // -novaFixtures starts no location monitoring either
+        if NovaFixtures.isActive { return true }
         #endif
         // A geofence crossing can be what launched the app, and is only delivered once the
         // monitor exists again
@@ -221,8 +223,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     // A tap on a MILES push. The payload is turned into one route by PushRouting (pure, and
-    // checked in Tests/PushRouteChecks.swift); the route is then held by PushRouter until the tab
-    // view is on screen. A button decides that one request and then opens it.
+    // checked in Tests/PushRouteChecks.swift); the route is then held by PushRouter until the home
+    // shell is on screen. A button decides that one request and then opens it.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse

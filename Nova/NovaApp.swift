@@ -7,6 +7,22 @@ struct NovaApp: App {
     @StateObject private var authManager = AuthManager()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        #if DEBUG
+        // Before anything can make a request, so the shared session already answers locally
+        NovaFixtures.install()
+        #endif
+    }
+
+    // -novaFixtures runs with no push registration, Health sync or location, and no network
+    private var fixturesActive: Bool {
+        #if DEBUG
+        return NovaFixtures.isActive
+        #else
+        return false
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -29,7 +45,7 @@ struct NovaApp: App {
     private var app: some View {
         Group {
             if authManager.isAuthenticated {
-                MainTabView()
+                HomeShell()
             } else {
                 LoginView()
                     .task { await attemptBiometricResume() }
@@ -37,7 +53,7 @@ struct NovaApp: App {
         }
         .environmentObject(authManager)
         // nova://session/<id> and nova://sessions, from a link or a Shortcut. Held by the
-        // router until the tab view is up, so a link opened while logged out still lands.
+        // router until the home shell is up, so a link opened while logged out still lands.
         .onOpenURL { url in
             SessionRouter.shared.handle(url: url)
         }
@@ -47,7 +63,7 @@ struct NovaApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 authManager.validateSession()
-                if authManager.isAuthenticated {
+                if authManager.isAuthenticated && !fixturesActive {
                     Task { await HealthService.syncIfDue() }
                 }
             }
@@ -55,14 +71,14 @@ struct NovaApp: App {
         // Runs at launch and again at each login, so whoever is signed in has their
         // own health data synced
         .task(id: authManager.isAuthenticated) {
-            if authManager.isAuthenticated {
+            if authManager.isAuthenticated && !fixturesActive {
                 await HealthService.syncIfDue()
             }
         }
         // Runs at launch and again at each login, so a push token is always registered
         // for whoever is signed in
         .task(id: authManager.isAuthenticated) {
-            if authManager.isAuthenticated {
+            if authManager.isAuthenticated && !fixturesActive {
                 // First, so background writes have their token before anything needs one
                 await DeviceToken.ensure()
                 await PushService.enable()

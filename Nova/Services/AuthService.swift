@@ -103,6 +103,10 @@ enum AuthService {
 
     // Returns a usable access token, renewing it when it is close to expiring
     static func getValidAccessToken() async throws -> String {
+        #if DEBUG
+        // -novaFixtures: no Keychain lookup; the fixture protocol answers whatever is sent
+        if NovaFixtures.isActive { return NovaFixtures.placeholderLogin }
+        #endif
         guard let token = KeychainHelper.read(forKey: Constants.Keychain.accessToken),
               let expiry = expirationDate(of: token),
               expiry > Date()

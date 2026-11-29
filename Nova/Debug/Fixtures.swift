@@ -1,0 +1,437 @@
+#if DEBUG
+import Foundation
+
+// Debug builds only. The whole file is inside #if DEBUG, so none of it, and none of its strings,
+// exists in a Release build.
+//
+// -novaFixtures        starts the app signed in with made up data and no network at all
+// -novaFixturesEmpty   the same, with every list empty, for the empty states
+// -novaFixturesFail    the same, with every request failing, for the failed states
+//
+// How it keeps the real server out of reach: every request the app makes goes through
+// URLSession.shared (APIService and AuthService build no other session; both only ever call
+// URLSession.shared). A URLProtocol is registered for that session before anything runs, and its
+// canInit answers true for every request while fixtures are on, whatever the host. It answers
+// from the canned JSON below and fails anything it has no answer for, loudly: a log line, and an
+// error the screen shows. Nothing is ever passed on to the network.
+//
+// It also starts "signed in" without reading or writing the Keychain: AuthManager sets
+// isAuthenticated itself, and AuthService hands out a placeholder instead of looking one up.
+// Push registration, Health sync and location are switched off.
+//
+// Everyone in here is made up: Alex, Jordan and Sam.
+
+enum NovaFixtures {
+    nonisolated enum Mode: Equatable { case full, empty, fail }
+
+    nonisolated static let mode: Mode? = {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-novaFixturesFail") { return .fail }
+        if args.contains("-novaFixturesEmpty") { return .empty }
+        if args.contains("-novaFixtures") { return .full }
+        return nil
+    }()
+
+    nonisolated static var isActive: Bool { mode != nil }
+
+    // What stands in for a login while fixtures are on. It is not a credential for anything.
+    nonisolated static let placeholderLogin = "fixtures"
+
+    @MainActor
+    static func install() {
+        guard isActive else { return }
+        URLProtocol.registerClass(FixtureURLProtocol.self)
+        NSLog("[NovaFixtures] on: \(String(describing: mode)). Every request is answered locally.")
+    }
+}
+
+// Other launch arguments for reaching a screen without driving the simulator
+//
+// -novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history
+// -novaChatScrollTo 6    holds Chat with that message at the top edge
+// -novaStartDay 1        opens Today on that day of the strip
+// -novaScrollToEnd       scrolls Today and Menu to their last row
+// -novaFixturesBacklog 7 how many backlog tasks the fixtures hold (default 3)
+// -novaReportSwipe       logs whether the edge swipe back would begin, a second after each screen
+enum DebugLaunch {
+    static var startScreen: String? { UserDefaults.standard.string(forKey: "novaStartScreen") }
+
+    static var chatScrollIndex: Int? {
+        UserDefaults.standard.string(forKey: "novaChatScrollTo").flatMap(Int.init)
+    }
+
+    static var startDay: Int { UserDefaults.standard.string(forKey: "novaStartDay").flatMap(Int.init) ?? 0 }
+    static var scrollsToEnd: Bool { ProcessInfo.processInfo.arguments.contains("-novaScrollToEnd") }
+    nonisolated static var backlogCount: Int { UserDefaults.standard.string(forKey: "novaFixturesBacklog").flatMap(Int.init) ?? 3 }
+    static var reportsSwipe: Bool { ProcessInfo.processInfo.arguments.contains("-novaReportSwipe") }
+}
+
+// MARK: The protocol
+
+nonisolated final class FixtureURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { NovaFixtures.isActive }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let client else { return }
+        let method = request.httpMethod ?? "GET"
+        let path = url.path
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let body = Self.bodyData(of: request)
+
+        guard let answer = FixtureData.answer(method: method, path: path, query: query, body: body) else {
+            NSLog("[NovaFixtures] UNEXPECTED REQUEST, nothing sent: \(method) \(path)")
+            client.urlProtocol(self, didFailWithError: NSError(
+                domain: "NovaFixtures", code: 404,
+                userInfo: [NSLocalizedDescriptionKey:
+                            "Fixtures have no answer for \(method) \(path). Nothing was sent."]))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": answer.contentType])!
+        client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client.urlProtocol(self, didLoad: answer.body)
+        client.urlProtocolDidFinishLoading(self)
+    }
+
+    // URLSession moves a request's body into a stream, so it is read back from there
+    private static func bodyData(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}
+
+// MARK: Canned answers
+
+nonisolated struct FixtureAnswer {
+    var status = 200
+    var contentType = "application/json"
+    var body: Data
+}
+
+nonisolated enum FixtureData {
+    // Changed by taps while the app runs, so finishing a task shows after the reload
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var finished: Set<Int> = [1]
+    nonisolated(unsafe) private static var added: [[String: Any]] = []
+    // Seeded day tasks the swipe sent to the backlog
+    nonisolated(unsafe) private static var movedToBacklog: Set<Int> = []
+
+    static func answer(method: String, path: String, query: [URLQueryItem], body: Data) -> FixtureAnswer? {
+        guard let mode = NovaFixtures.mode else { return nil }
+        if mode == .fail {
+            return json(["detail": "The Pi did not answer."], status: 500)
+        }
+        let empty = mode == .empty
+        func q(_ name: String) -> String? { query.first { $0.name == name }?.value }
+
+        switch (method, path) {
+        case ("GET", "/status"):
+            return json(["status": "ok", "version": "fixtures"])
+        case ("GET", "/status/details"):
+            return json(["uptime_hours": 52.5, "turns_served": 140, "median_latency_ms": 820.0,
+                         "whisper_model": "base", "active_memories": 4, "core_temp_f": 118.4,
+                         "voice_service_restarts": 0, "git_commit": "fixture",
+                         "services": ["voice": true, "api": true]])
+        case ("GET", "/history"):
+            let all = empty ? [] : history()
+            let limit = Int(q("limit") ?? "50") ?? 50
+            let offset = Int(q("offset") ?? "0") ?? 0
+            let end = max(all.count - offset, 0)
+            let start = max(end - limit, 0)
+            return json(Array(all[start..<end]))
+        case ("GET", "/approvals"):
+            return json(["approvals": empty ? [] : [approval()]])
+        case ("GET", "/tasks/overview"):
+            return json(tasksOverview(empty: empty))
+        case ("GET", "/calendar/events"):
+            return json(["events": empty ? [] : events(), "unreadable": []])
+        case ("GET", "/lists"):
+            return json(empty ? [] : [["id": 1, "name": "Grocery", "unchecked": 2],
+                                      ["id": 2, "name": "Hardware store", "unchecked": 1]])
+        case ("GET", "/reminders"):
+            return json(empty ? [] : reminders())
+        case ("GET", "/sessions"):
+            return json(["sessions": empty ? [] : sessions(openOnly: q("status") == "open")])
+        case ("GET", "/memories"):
+            return json(["total": empty ? 0 : 4, "memories": empty ? [] : memories()])
+        case ("GET", "/memories/pending"):
+            return json(empty ? [] : [["id": 9, "content": "Jordan has a chemistry quiz on Friday",
+                                       "category": "school", "source": "chat", "confidence": "medium"]])
+        case ("GET", "/memories/similar"):
+            return json(["pairs": []])
+        case ("POST", "/tasks"):
+            let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            let title = (object?["title"] as? String) ?? "New task"
+            lock.lock(); defer { lock.unlock() }
+            let id = 100 + added.count
+            let task = taskObject(id: id, title: title, done: false)
+            added.append(task)
+            return json(["task": task])
+        case ("POST", "/chat/stream"):
+            return stream(["On it. This is a made up reply from the fixtures, ",
+                           "so nothing here came from the Pi."])
+        case ("POST", "/chat"):
+            return json(["response": "This is a made up reply from the fixtures."])
+        case ("PATCH", _) where path.hasPrefix("/calendar/events/"):
+            return json(["result": "Updated the event (fixtures, nothing changed)."])
+        case ("DELETE", _) where path.hasPrefix("/calendar/events/"):
+            return json(["result": "Deleted the event (fixtures, nothing changed)."])
+        default:
+            break
+        }
+
+        let parts = path.split(separator: "/").map(String.init)
+        if method == "POST", parts.count == 3, parts[0] == "tasks", parts[2] == "backlog", let id = Int(parts[1]) {
+            lock.lock(); defer { lock.unlock() }
+            movedToBacklog.insert(id)
+            return json(["task": taskObject(id: id, title: taskTitle(id), done: false)])
+        }
+        // /tasks/<id>/complete and /reopen
+        if method == "POST", parts.count == 3, parts[0] == "tasks", let id = Int(parts[1]) {
+            lock.lock(); defer { lock.unlock() }
+            switch parts[2] {
+            case "complete": finished.insert(id)
+            case "reopen":   finished.remove(id)
+            default:         return nil
+            }
+            return json(["task": taskObject(id: id, title: taskTitle(id), done: finished.contains(id))])
+        }
+        if method == "GET", parts.count == 3, parts[0] == "lists", parts[2] == "items" {
+            return json(empty ? [] : [["id": 11, "text": "Eggs", "checked": false, "checked_at": NSNull(),
+                                       "created_at": naive(Date())],
+                                      ["id": 12, "text": "Oat milk", "checked": false, "checked_at": NSNull(),
+                                       "created_at": naive(Date())]])
+        }
+        if method == "GET", parts.count == 2, parts[0] == "sessions", let id = Int(parts[1]) {
+            return json(["session": sessionObject(id: id, open: true),
+                         "messages": [["id": 1, "role": "assistant",
+                                       "text": "Good evening, Lethanial. Three things are left from today.",
+                                       "created_at": naive(Date())]]])
+        }
+        return nil
+    }
+
+    // MARK: Pieces
+
+    private static func json(_ object: Any, status: Int = 200) -> FixtureAnswer {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
+        return FixtureAnswer(status: status, body: data)
+    }
+
+    private static func stream(_ pieces: [String]) -> FixtureAnswer {
+        func event(_ kind: String, _ text: String) -> String {
+            let data = (try? JSONSerialization.data(withJSONObject: ["text": text])) ?? Data()
+            return "event: \(kind)\ndata: \(String(decoding: data, as: UTF8.self))\n\n"
+        }
+        let text = pieces.map { event("delta", $0) }.joined() + event("done", pieces.joined())
+        return FixtureAnswer(contentType: "text/event-stream", body: Data(text.utf8))
+    }
+
+    // Local time with no offset, the way the Pi writes history and reminders
+    private static func naive(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter.string(from: date)
+    }
+
+    // With the phone's offset, the way the calendar route writes a timed event
+    private static func withOffset(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return formatter.string(from: date)
+    }
+
+    private static func plainDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    private static func at(day offset: Int, hour: Int, minute: Int = 0) -> Date {
+        let calendar = Calendar.current
+        let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: Date()))!
+        return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+    }
+
+    // MARK: History
+
+    private static func history() -> [[String: Any]] {
+        func row(_ day: Int, _ hour: Int, _ minute: Int, _ role: String, _ text: String,
+                 device: String = "app") -> [String: Any] {
+            ["role": role, "content": text, "created_at": naive(at(day: day, hour: hour, minute: minute)),
+             "source_device": device]
+        }
+        return [
+            row(-4, 18, 2, "user", "Can you move Jordan's session to Thursday at 5?"),
+            row(-4, 18, 2, "assistant", "I can do that. I have asked for your approval first, since it changes the schedule."),
+            row(-4, 18, 9, "user", "Thanks."),
+            row(-2, 9, 12, "user", "What did I plan for the weekend?", device: "pi"),
+            row(-2, 9, 12, "assistant", "Gym on Saturday afternoon, and the grocery run on Sunday.", device: "pi"),
+            row(-1, 20, 40, "user", "Remind me to email Alex about the practice test tomorrow morning."),
+            row(-1, 20, 40, "assistant", "Done. I will remind you at 8 AM tomorrow."),
+            row(-1, 21, 31, "assistant", "Time for the nightly review. Want to start with what went well today?"),
+            row(-1, 21, 35, "user", "The session with Sam went really well."),
+            row(-1, 21, 35, "assistant", "That is good to hear. I will note that Sam is ready for the next unit."),
+            row(0, 8, 5, "user", "What's on my list today?"),
+            row(0, 8, 5, "assistant", "Three things left: **Reading**, **Stretching**, and **Water the cactus**."),
+            row(0, 8, 20, "user", "Plan my afternoon around the session with Alex."),
+            row(0, 8, 20, "assistant", "Here is a plan that works around your 4:15 PM session with Alex.\n\n- 1:00 PM: lunch and a short walk\n- 2:00 PM: gym, push day\n- 3:30 PM: set up for the session\n- 4:15 PM: session with Alex\n\nThe evening is open until the nightly review at 9:30 PM. I kept it light because you said Thursday felt rushed. If you want the gym moved to the morning instead, say so and I will ask for approval before changing anything."),
+            row(0, 12, 44, "user", "Add oat milk to the grocery list."),
+            row(0, 12, 44, "assistant", "Added oat milk to Grocery."),
+            row(0, 17, 5, "user", "How long is my session with Alex tonight?"),
+            row(0, 17, 5, "assistant", "It runs 90 minutes, from 4:15 PM to 5:45 PM, on Zoom."),
+            row(0, 18, 13, "user", "Thanks. Anything I should prepare?"),
+            row(0, 18, 13, "assistant", "Alex wanted to go over the practice test. The answer key is in your notes from last week."),
+        ]
+    }
+
+    // MARK: Approvals, memories, lists, sessions
+
+    private static func approval() -> [String: Any] {
+        let expires = ISO8601DateFormatter().string(from: Date().addingTimeInterval(2 * 3600))
+        return ["id": 12, "kind": "imessage", "summary": "Reminder text to Alex",
+                "text": "Hi Alex, a reminder that we meet tomorrow at 4:15 PM on Zoom.",
+                "chat_name": "Alex", "status": "pending", "expires_at": expires, "result": NSNull(),
+                "payload": ["parts": ["Hi Alex, a reminder that we meet tomorrow at 4:15 PM on Zoom.",
+                                      "https://zoom.example.com/j/0000000000"]]]
+    }
+
+    private static func memories() -> [[String: Any]] {
+        [["id": 1, "content": "Alex prefers evening sessions", "category": "tutoring",
+          "source": "chat", "confidence": "high", "status": "active"],
+         ["id": 2, "content": "Jordan is studying for a chemistry quiz", "category": "tutoring",
+          "source": "chat", "confidence": "high", "status": "active"],
+         ["id": 3, "content": "Lethanial lifts on Monday, Wednesday and Saturday", "category": "health",
+          "source": "chat", "confidence": "high", "status": "active"],
+         ["id": 4, "content": "Sam is moving to the next unit in two weeks", "category": "tutoring",
+          "source": "chat", "confidence": "medium", "status": "active"]]
+    }
+
+    private static func reminders() -> [[String: Any]] {
+        [["id": 1, "content": "Call Jordan back", "due_at": naive(at(day: 0, hour: 18)),
+          "created_at": naive(Date()), "kind": "reminder"],
+         ["id": 2, "content": "Laundry", "due_at": naive(Date().addingTimeInterval(1500)),
+          "created_at": naive(Date()), "kind": "timer"]]
+    }
+
+    private static func sessionObject(id: Int, open: Bool) -> [String: Any] {
+        ["id": id, "type": "nightly_review", "title": NSNull(),
+         "purpose": "Review the day and plan tomorrow", "status": open ? "open" : "closed",
+         "for_day": plainDay(Date()), "created_at": naive(at(day: 0, hour: 21, minute: 31)),
+         "opened_at": NSNull(), "last_message_at": NSNull(), "closed_at": NSNull(), "summary": NSNull()]
+    }
+
+    private static func sessions(openOnly: Bool) -> [[String: Any]] {
+        var all = [sessionObject(id: 3, open: true)]
+        if !openOnly {
+            var closed = sessionObject(id: 2, open: false)
+            closed["for_day"] = plainDay(at(day: -1, hour: 12))
+            closed["created_at"] = naive(at(day: -1, hour: 21, minute: 30))
+            closed["summary"] = "Went through the day. Planned a lighter Thursday."
+            all.append(closed)
+        }
+        return all
+    }
+
+    // MARK: Tasks
+
+    private static let seedTasks: [(id: Int, title: String, day: Int)] = [
+        (1, "Order the NVMe drive", 0), (2, "Reading", 0), (3, "Stretching", 0),
+        (4, "Water the cactus", 0), (5, "Email Jordan the notes", 1), (6, "Plan the week", 1),
+        (7, "Pick up groceries", 2),
+    ]
+
+    private static let backlogTitles = ["Sort the garage", "Renew the library card", "Back up old photos",
+                                        "Call the landlord", "Fix the bike light", "Read the paper on sleep",
+                                        "Order new running shoes", "Clean the desk"]
+
+    private static func backlogSeeds() -> [(id: Int, title: String)] {
+        let count = min(DebugLaunch.backlogCount, backlogTitles.count)
+        return (0..<count).map { (20 + $0, backlogTitles[$0]) }
+    }
+
+    private static func taskTitle(_ id: Int) -> String {
+        seedTasks.first { $0.id == id }?.title
+            ?? backlogSeeds().first { $0.id == id }?.title
+            ?? added.first { ($0["id"] as? Int) == id }?["title"] as? String ?? "Task"
+    }
+
+    private static func taskObject(id: Int, title: String, done: Bool) -> [String: Any] {
+        ["id": id, "title": title, "short_title": NSNull(), "notes": NSNull(), "daily": false,
+         "status": done ? "done" : "pending", "must_do": false, "scheduled_for": NSNull(),
+         "due_date": NSNull(), "overdue": false, "has_block": false, "source": "fixtures"]
+    }
+
+    private static func tasksOverview(empty: Bool) -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        let labelFormatter = DateFormatter()
+        labelFormatter.locale = Locale(identifier: "en_US_POSIX")
+        labelFormatter.dateFormat = "EEEE MMM d"
+        var days: [[String: Any]] = []
+        for offset in 0..<3 {
+            let date = at(day: offset, hour: 12)
+            var tasks: [[String: Any]] = []
+            if !empty {
+                tasks = seedTasks.filter { $0.day == offset && !movedToBacklog.contains($0.id) }.map {
+                    taskObject(id: $0.id, title: $0.title, done: finished.contains($0.id))
+                }
+                if offset == 0 {
+                    tasks += added.map { taskObject(id: $0["id"] as! Int, title: $0["title"] as! String,
+                                                    done: finished.contains($0["id"] as! Int)) }
+                }
+            }
+            days.append(["date": plainDay(date),
+                         "label": offset == 0 ? "Today" : labelFormatter.string(from: date),
+                         "tasks": tasks])
+        }
+        var backlog: [[String: Any]] = []
+        if !empty {
+            backlog = backlogSeeds().map { taskObject(id: $0.id, title: $0.title, done: finished.contains($0.id)) }
+            backlog += seedTasks.filter { movedToBacklog.contains($0.id) }.map {
+                taskObject(id: $0.id, title: $0.title, done: false)
+            }
+        }
+        return ["today": plainDay(Date()), "days": days, "backlog": backlog]
+    }
+
+    // MARK: Calendar
+
+    private static func events() -> [[String: Any]] {
+        func timed(_ id: String, _ calendar: String, _ title: String, day: Int, hour: Int, minute: Int = 0,
+                   minutes: Int, editable: Bool) -> [String: Any] {
+            let start = at(day: day, hour: hour, minute: minute)
+            return ["id": id, "calendar": calendar, "title": title, "start": withOffset(start),
+                    "end": withOffset(start.addingTimeInterval(Double(minutes) * 60)),
+                    "all_day": false, "mine": editable, "editable": editable, "repeating": false]
+        }
+        return [
+            ["id": "e0", "calendar": "Family", "title": "Sam's birthday", "start": plainDay(at(day: 0, hour: 12)),
+             "end": plainDay(at(day: 1, hour: 12)), "all_day": true, "mine": false, "editable": false,
+             "repeating": false],
+            timed("e1", "MILES", "Gym, push day", day: 0, hour: 14, minutes: 60, editable: true),
+            timed("e2", "Tutoring", "Session with Alex", day: 0, hour: 16, minute: 15, minutes: 90, editable: false),
+            timed("e3", "MILES", "Nightly review", day: 0, hour: 21, minute: 30, minutes: 30, editable: true),
+            timed("e4", "Personal", "Dentist", day: 1, hour: 10, minutes: 45, editable: false),
+            timed("e5", "Tutoring", "Session with Jordan", day: 1, hour: 18, minutes: 60, editable: false),
+            timed("e6", "MILES", "Study block", day: 2, hour: 13, minutes: 90, editable: true),
+            timed("e7", "Tutoring", "Session with Sam", day: 4, hour: 15, minutes: 60, editable: false),
+        ]
+    }
+}
+#endif

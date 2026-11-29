@@ -7,6 +7,16 @@ final class AuthManager: ObservableObject {
     @Published private(set) var isAuthenticated = false
 
     init() {
+        #if DEBUG
+        // -novaFixtures: signed in with no login, and the Keychain is never read or written
+        if NovaFixtures.isActive {
+            isAuthenticated = true
+            APIService.onUnauthorized = { [weak self] in
+                Task { @MainActor [weak self] in self?.handleUnauthorized() }
+            }
+            return
+        }
+        #endif
         if let token = KeychainHelper.read(forKey: Constants.Keychain.accessToken),
            !AuthService.isExpired(token) {
             isAuthenticated = true
@@ -58,6 +68,9 @@ final class AuthManager: ObservableObject {
 
     // Called when the app returns to the foreground, since a token can expire while it sits in the background
     func validateSession() {
+        #if DEBUG
+        if NovaFixtures.isActive { return }
+        #endif
         guard isAuthenticated else { return }
         guard let token = KeychainHelper.read(forKey: Constants.Keychain.accessToken),
               !AuthService.isExpired(token)
@@ -68,6 +81,10 @@ final class AuthManager: ObservableObject {
     }
 
     func logout() {
+        #if DEBUG
+        // Fixtures hold no login, so there is nothing to clear, and the Keychain stays untouched
+        if NovaFixtures.isActive { return }
+        #endif
         AuthService.logout()
         // Logging out on purpose should mean Face ID cannot walk straight back in
         KeychainHelper.delete(forKey: Constants.Keychain.password)
@@ -78,6 +95,9 @@ final class AuthManager: ObservableObject {
 
     // Keeps the saved password, so Face ID on the login screen can recover the session
     func handleUnauthorized() {
+        #if DEBUG
+        if NovaFixtures.isActive { return }
+        #endif
         AuthService.logout()
         isAuthenticated = false
     }
