@@ -23,8 +23,11 @@ struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
+            // One line, shrinking a little at the largest text sizes, so a word never breaks
             Text(title)
-                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(Theme.Pill.titleMinScale)
+                .allowsTightening(true)
                 .frame(minWidth: Theme.Size.minTouch, maxWidth: fillsWidth ? .infinity : nil)
         }
         .buttonStyle(PillButtonStyle(kind: kind, size: size))
@@ -71,5 +74,35 @@ struct PillButtonStyle: ButtonStyle {
                 .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.press,
                            value: configuration.isPressed)
         }
+    }
+}
+
+// Two buttons that sit side by side, such as Approve and Skip, and stack (primary on top) once
+// they no longer fit on one line at the current text size
+struct PillButtonPair<First: View, Second: View>: View {
+    @ViewBuilder var first: () -> First
+    @ViewBuilder var second: () -> Second
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(@ViewBuilder first: @escaping () -> First, @ViewBuilder second: @escaping () -> Second) {
+        self.first = first
+        self.second = second
+    }
+
+    var body: some View {
+        if typeSize >= Theme.Pill.pairStacksAt {
+            stacked
+        } else {
+            // Side by side while both titles fit whole at their natural width, else stacked
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.buttonGap) { first(); second() }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(spacing: Theme.Space.buttonGap) { first(); second() }
     }
 }
