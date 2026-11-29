@@ -21,3 +21,4 @@ backlog for the backend lane; nothing here is built in the app branch.
 - Unlock "Connected to your Pi" before Face ID: an unauthenticated reachability check; `/status` needs a login.
 - "Needs your tap" card tied to a chat message: a link from a Nova reply to the approval it created; approvals carry no message id.
 - Talk, tap in Thinking to cancel: a route that stops a turn already on the Pi before its tools run; none exists, so the app can only stop waiting for it.
+- Talk, note when an earlier turn finishes: a list of the tools a turn ran and what each changed (for example "added 1 task") in the stream done event; today it carries only progress lines, the reply and a receipt.

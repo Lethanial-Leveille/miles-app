@@ -133,8 +133,8 @@ Talk interaction rules (binding for pieces 3 and 5, added Nov 28; each row has a
 | # | State or event | Tap or event does | UI test proves |
 | --- | --- | --- | --- |
 | T1 | Ready | Tap starts listening. Nothing ever starts listening on its own from Ready. | Ready stays Ready for 10 s untouched; one tap gives Listening. |
-| T2 | Listening | Tap stops listening and returns to Ready. Nothing is sent. | No chat request recorded by the fixture; state Ready. |
-| T3 | Thinking | Tap abandons the request and starts listening again. | State Listening; the abandoned reply is never spoken. |
+| T2 | Listening | Tap is "I am done talking": if any speech was captured, it is sent now (no waiting out the silence). If nothing was captured, back to Ready. Only a long press (T5) discards captured speech. | With fake speech captured, a tap sends exactly those words and goes to Thinking. With nothing captured, a tap gives Ready and the fixture records no chat request. |
+| T3 | Thinking | Tap stops waiting for that turn and starts listening again. The word cancel never appears in the UI for this. When the earlier turn finishes on the Pi, it lands in Chat and Talk shows a brief note that it finished. | State Listening; the earlier reply is never spoken; it appears in Chat; the note appears when the fixture finishes the turn; no UI text contains "cancel". |
 | T4 | Speaking | Tap cuts the voice off at once and starts listening again. | Player stopped within one frame; state Listening. |
 | T5 | Any state | Long press stops everything and returns to Ready, with a soft haptic. | From each of the four states, long press gives Ready, mic closed, voice stopped. |
 | T6 | Speaking ends | Listening starts by itself. No speech for `Theme.Talk.idleTimeout` (8 s, the one place to tune it) returns to Ready. | After the fake voice ends, Listening; after the timeout with silent fake mic, Ready. Test shortens the timeout through a DEBUG launch argument. |
@@ -144,12 +144,27 @@ Talk interaction rules (binding for pieces 3 and 5, added Nov 28; each row has a
 
 What T3 can and cannot do: there is no cancel route, and a turn that reached the Pi always
 finishes there (its tools run, and its reply is saved to history and shows in Chat). So a tap in
-Thinking stops Talk waiting for it, never speaks it, and listens again. If he speaks before that
+Thinking stops Talk waiting for it, never speaks it, and listens again. Nothing happens silently:
+when that earlier turn finishes, Talk shows a brief note for about 4 s (`Theme.Talk.noteDuration`),
+"Earlier request finished. The reply is in Chat." The stream does not say which tools ran or what
+they changed (it carries only progress lines such as "Checking your calendar", the reply, and a
+receipt when an approval was created), so the note cannot say "added 1 task". It shows the note for
+every abandoned turn that finishes, adds the receipt line when there is one, and says "Earlier
+request did not finish" with the warning symbol when the Pi reports an error. The missing tool
+summary is in the backend gaps. If he speaks before that
 earlier turn finishes, the new words are held and sent the moment it does, because the Pi takes one
 turn at a time; the bar shows Thinking until then. A real cancel is listed in the backend gaps.
 
-T2 and T6 change behavior that exists today (a tap while listening used to send early; after an
-answer Talk used to wait for a tap). He asked for both on Nov 28.
+T6 changes behavior that exists today (after an answer Talk used to wait for a tap). He asked for
+it on Nov 28. T2 keeps today's tap to send.
+
+How the end of his speech is found today, and what T6 adds: on the phone only. `SpeechService`
+restarts a silence timer each time the on device recognizer returns new words, and stops after
+1.2 s of no new words in Talk (2 s for the Chat mic). The Pi does no silence detection. That timer
+only starts after the first words, so a listen with no speech at all stays open with no end. T6
+therefore adds one phone side timer, `Theme.Talk.idleTimeout` (8 s), that starts when listening
+starts and returns to Ready if no words have arrived by then. The 1.2 s end of speech wait stays
+and moves to `Theme.Talk.endOfSpeech` so both live in one place.
 
 The haptics list in j gains the soft long press haptic from T5.
 
