@@ -20,3 +20,4 @@ backlog for the backend lane; nothing here is built in the app branch.
 - Settings, Pi status "backed up last night": last backup time; `GET /status/details` has no backup field.
 - Unlock "Connected to your Pi" before Face ID: an unauthenticated reachability check; `/status` needs a login.
 - "Needs your tap" card tied to a chat message: a link from a Nova reply to the approval it created; approvals carry no message id.
+- Talk, tap in Thinking to cancel: a route that stops a turn already on the Pi before its tools run; none exists, so the app can only stop waiting for it.

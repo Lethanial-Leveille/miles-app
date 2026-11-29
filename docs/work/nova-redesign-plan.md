@@ -13,7 +13,10 @@ change, no merge, no push. Source of truth: `docs/design/NOVA_DESIGN_SPEC.md` an
   of every touched screen in `docs/design/progress/<piece>/`, then stop for your review.
 - The repo has no XCTest, snapshot or UI test target; its pattern is standalone check executables
   built with `swiftc`. New pure logic (light bar state mapping, progress math, optimistic rollback,
-  greeting by hour, memory filter) gets a check executable in that same pattern. No new test target.
+  greeting by hour, memory filter) gets a check executable in that same pattern. The one exception
+  is a new XCUITest target `NovaUITests`, added in piece 3 because he asked for a UI test on every
+  Talk interaction rule. It runs against `-novaFixtures` with a fake mic and a fake voice, so it
+  needs no microphone, no account and no server.
 - Screenshots and videos need data without your account. A DEBUG only launch argument
   `-novaFixtures` swaps the network for a `URLProtocol` fixture (the same trick the checks use) with
   fake people (Alex, Jordan, Sam) and fake memories. It compiles out of Release. Face ID in the
@@ -125,6 +128,31 @@ Proof
   phone connected to this Mac, and I will report the simulator result and say plainly that the
   device run is still owed if it is not.
 
+Talk interaction rules (binding for pieces 3 and 5, added Nov 28; each row has a UI test)
+
+| # | State or event | Tap or event does | UI test proves |
+| --- | --- | --- | --- |
+| T1 | Ready | Tap starts listening. Nothing ever starts listening on its own from Ready. | Ready stays Ready for 10 s untouched; one tap gives Listening. |
+| T2 | Listening | Tap stops listening and returns to Ready. Nothing is sent. | No chat request recorded by the fixture; state Ready. |
+| T3 | Thinking | Tap abandons the request and starts listening again. | State Listening; the abandoned reply is never spoken. |
+| T4 | Speaking | Tap cuts the voice off at once and starts listening again. | Player stopped within one frame; state Listening. |
+| T5 | Any state | Long press stops everything and returns to Ready, with a soft haptic. | From each of the four states, long press gives Ready, mic closed, voice stopped. |
+| T6 | Speaking ends | Listening starts by itself. No speech for `Theme.Talk.idleTimeout` (8 s, the one place to tune it) returns to Ready. | After the fake voice ends, Listening; after the timeout with silent fake mic, Ready. Test shortens the timeout through a DEBUG launch argument. |
+| T7 | Speaking | The mic is closed the whole time. Interrupting is by tap only. | Fake mic reports closed for the whole of Speaking. |
+| T8 | Leaving Talk (Chat, Today, Menu) or app to background | Returns to Ready and releases the mic. | Each exit from Listening and Speaking gives Ready with the mic closed on return. |
+| T9 | Hit area | The whole Talk area below the header is the tap target, not only the bar. | Taps at the top, middle and bottom of the Talk area all act. |
+
+What T3 can and cannot do: there is no cancel route, and a turn that reached the Pi always
+finishes there (its tools run, and its reply is saved to history and shows in Chat). So a tap in
+Thinking stops Talk waiting for it, never speaks it, and listens again. If he speaks before that
+earlier turn finishes, the new words are held and sent the moment it does, because the Pi takes one
+turn at a time; the bar shows Thinking until then. A real cancel is listed in the backend gaps.
+
+T2 and T6 change behavior that exists today (a tap while listening used to send early; after an
+answer Talk used to wait for a tap). He asked for both on Nov 28.
+
+The haptics list in j gains the soft long press haptic from T5.
+
 Also every piece: Reduce Motion gives crossfades only and no loops; Dynamic Type up to
 accessibility3 without clipping; every touch target at least 44 points; system sheets, alerts and
 keyboard left at their iOS 26 default look.
@@ -162,9 +190,9 @@ keyboard left at their iOS 26 default look.
    the newest pending approval from `GET /approvals`, pinned above the input (Chat) or above the
    hint (Talk), using the same approve and skip calls. A follow up question there opens Approvals
    rather than answering inline.
-10. **Talk "Ready: just start talking".** Talk now opens in Ready and listens only on a tap
-   (decision 4); after Nova answers it waits for a tap, as now (no voice barge in). Ready copy is
-   "Tap the bar to talk".
+10. **Talk "Ready: just start talking".** Talk opens in Ready and listens only on a tap
+   (decision 4 and T1). After Nova answers it listens again by itself (T6); there is no voice barge
+   in (T7). Ready copy is "Tap anywhere to talk".
 
 ## 6. Decisions (approved Nov 28)
 
@@ -203,8 +231,8 @@ loop; Codex only if a piece fails two rounds. Every hidden item is listed, one l
 3. **Who owns the mic.** One owner at a time. Talk holds capture only while Talk is the visible
    mode, the app is active and no screen is pushed over it. Switching to Chat, opening Menu or
    Today, locking, or backgrounding ends the Talk turn and releases the mic; a reply already sent
-   still finishes on the Pi and lands in Chat, as today. Coming back to Talk always starts in Ready (decision 4). Chat's mic button only works while Chat is the visible
-   mode. Denied permission shows a line under the bar with a button to Settings. An audio
+   still finishes on the Pi and lands in Chat, as today. Coming back to Talk always starts in Ready (decision 4, T8). Chat's mic button only works
+   while Chat is the visible mode. Denied permission shows a line under the bar with a button to Settings. An audio
    interruption (a call) ends the turn and returns to Ready.
 4. **Routes across unlock.** `PushRouter` already holds a delivery until its screen says it is up;
    `HomeShell` takes over that role from the tab view, after unlock, and only after the unlock
