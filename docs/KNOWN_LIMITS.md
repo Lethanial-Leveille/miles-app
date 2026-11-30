@@ -21,3 +21,5 @@ Open findings that are not Blockers. Each was reviewed and deliberately left. Re
 - **Should fix** `files/Nova/Views/ApprovalsView.swift:241` Skip on a reschedule_offer card now goes through /choose with "Skip", which is not one of the offer's options [Yes, No], so a Skip that used to work through /skip is now refused. (found by the review loop at 7aa59fc)
 
 - **Should fix** `files/Nova/Services/PushRoute.swift:110` STATUS_SKIP on the lock screen now maps to .choose("Skip"), which the contract's /choose refuses, and the test was rewritten to expect that route, so the checks pass while the action fails against the real backend. (found by the review loop at 7aa59fc)
+
+- **Redesign** `Nova/Views/TasksTabView.swift` Tapping a row's title to edit it usually opens the wrong row (most taps land on "Proverbs N"), found on his phone Nov 29 2026 after the task editing deploy. The edit itself works when it reaches the right row. Left for the redesign branch (`design/nova-d`), which owns the Tasks tab layout and its tap targets.
