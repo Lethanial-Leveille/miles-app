@@ -5,12 +5,16 @@ import LocalAuthentication
 @MainActor
 final class AuthManager: ObservableObject {
     @Published private(set) var isAuthenticated = false
+    // Set with isAuthenticated when a login on the lock screen succeeded, so Home plays the
+    // unlock; a launch that is already signed in shows Home at once
+    @Published private(set) var unlocked = false
 
     init() {
         #if DEBUG
-        // -novaFixtures: signed in with no login, and the Keychain is never read or written
+        // -novaFixtures: signed in with no login, and the Keychain is never read or written.
+        // With -novaUnlock it starts on the lock screen instead (FixtureUnlock).
         if NovaFixtures.isActive {
-            isAuthenticated = true
+            isAuthenticated = !FixtureUnlock.isOn
             APIService.onUnauthorized = { [weak self] in
                 Task { @MainActor [weak self] in self?.handleUnauthorized() }
             }
@@ -31,12 +35,26 @@ final class AuthManager: ObservableObject {
     }
 
     func login(password: String) async throws {
+        #if DEBUG
+        if FixtureUnlock.isOn {
+            try await FixtureUnlock.login(password: password)
+            signedIn()
+            return
+        }
+        #endif
         try await AuthService.login(password: password)
         rememberPasswordForFaceID(password)
-        isAuthenticated = true
+        signedIn()
     }
 
     func loginWithBiometrics() async throws {
+        #if DEBUG
+        if FixtureUnlock.isOn {
+            try await FixtureUnlock.biometrics()
+            signedIn()
+            return
+        }
+        #endif
         // With a saved password, reading it back is the Face ID check, and it can start
         // a brand new session even after the hour is up
         if KeychainHelper.biometricProtectedItemExists(forKey: Constants.Keychain.password) {
@@ -47,7 +65,7 @@ final class AuthManager: ObservableObject {
                 throw AuthError.biometricsFailed
             }
             try await resumeSession(with: password)
-            isAuthenticated = true
+            signedIn()
             return
         }
 
@@ -63,7 +81,25 @@ final class AuthManager: ObservableObject {
 
         // Start every unlock with a full hour instead of whatever was left over
         _ = try? await AuthService.refreshAccessToken(using: token)
+        signedIn()
+    }
+
+    // A login from the lock screen went through: Home comes up and plays the unlock. Both are
+    // set in the same update, so Home is made already knowing it should.
+    private func signedIn() {
+        unlocked = true
         isAuthenticated = true
+        #if DEBUG
+        // -novaUnlockLoseSession 0.3: the session is lost that long after the login, once, the
+        // way a 401 mid unlock would take it (fixtures only, so no Keychain is touched)
+        if FixtureUnlock.isOn, let after = FixtureUnlock.loseSessionAfter, !FixtureUnlock.lostSession {
+            FixtureUnlock.lostSession = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(after))
+                self?.isAuthenticated = false
+            }
+        }
+        #endif
     }
 
     // Called when the app returns to the foreground, since a token can expire while it sits in the background

@@ -16,6 +16,10 @@ import SwiftUI
 struct TalkHome: View {
     @ObservedObject var session: TalkSession
     @ObservedObject var chat: ChatService
+    // "Connected to your Pi" under the greeting, only once the Pi has answered since login (the
+    // status read Chat makes when Home comes up, or a turn that went through; gap 5.8). Hidden
+    // while unknown, and again the moment a request finds the Pi out of reach.
+    private var isConnected: Bool { chat.connection == .online }
 
     @AppStorage(Self.captionsKey) private var captionsOn = true
     @Environment(\.openURL) private var openURL
@@ -30,7 +34,13 @@ struct TalkHome: View {
     static var bodyCount = 0
     #endif
 
-    private var barTop: CGFloat { max(Theme.Space.gap, size.height * Theme.Talk.barHeightFraction) }
+    private var barTop: CGFloat { Self.barTop(height: size.height) }
+
+    // Where the top of the bar's frame sits in a Talk area this tall. The lock screen places its
+    // sleeping bar with the same rule, so the bar does not move when Home takes over.
+    static func barTop(height: CGFloat) -> CGFloat {
+        max(Theme.Space.gap, height * Theme.Talk.barHeightFraction)
+    }
     private var wordsWidth: CGFloat { max(0, size.width - 2 * Theme.Talk.sideInset) }
 
     var body: some View {
@@ -43,6 +53,12 @@ struct TalkHome: View {
             Color.clear
                 .frame(width: Theme.Bar.glowWidth, height: LightBar.frameHeight)
                 .barSlot(.talk)
+                #if DEBUG
+                // Where Talk's bar is on screen, held against where the lock screen's slept
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    UnlockRecorder.shared.talkBarLaidOut(LightBar.barRect(in: frame))
+                }
+                #endif
 
             // The one spot every line fades in at, top aligned so nothing moves when a line
             // grows or changes
@@ -94,7 +110,13 @@ struct TalkHome: View {
                 .padding(.horizontal, Theme.Space.margin)
                 .padding(.bottom, Theme.Talk.hintHeight + Theme.Talk.hintBottom + Theme.Space.gap)
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // Never animated: a size measured inside someone else's animation (the lock screen's
+        // controls fading as Home arrives) would otherwise slide the bar's slot into place
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { size = new }
+        }
         // The whole area below the header is the target, not only the bar (T9)
         .contentShape(Rectangle())
         .onTapGesture { session.tap() }
@@ -117,7 +139,16 @@ struct TalkHome: View {
                     .novaText(Theme.TypeSize.lead, lineHeight: Theme.LineHeight.card)
                     .foregroundStyle(Theme.textSecondary)
                     .reportsMessageText(talk: true)
+                if isConnected {
+                    Text("Connected to your Pi")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+                        .multilineTextAlignment(.center)
+                        .reportsMessageText(talk: true)
+                        .transition(.opacity)
+                }
             }
+            .animation(Theme.Motion.talkWords, value: isConnected)
             .accessibilityElement(children: .combine)
             .talkButton(hint: "Starts listening", session: session)
             .transition(.opacity)

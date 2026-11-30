@@ -48,6 +48,8 @@ struct BarLayer: View, Animatable {
     // The bar's loop stops while nobody can see it (a screen is pushed over Home)
     let isPaused: Bool
     let level: () -> Float
+    // The unlock under way, if any: the bar lights in Talk's slot and settles into Ready there
+    var unlock: UnlockLight? = nil
     #if DEBUG
     var recorder: BarTravelRecorder?
     #endif
@@ -57,9 +59,13 @@ struct BarLayer: View, Animatable {
         set { progress = newValue }
     }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { MotionPreference.reduced(systemReduceMotion) }
 
     var body: some View {
+        #if DEBUG
+        let _ = recorder?.drawn()
+        #endif
         ZStack(alignment: .topLeading) {
             if reduceMotion {
                 // No travel: the full bar and the marker crossfade in their own places
@@ -86,7 +92,7 @@ struct BarLayer: View, Animatable {
     }
 
     private func fullBar(in frame: CGRect) -> some View {
-        LightBar(state: talkState, level: level, isPaused: isPaused)
+        LightBar(state: talkState, level: level, isPaused: isPaused, unlock: unlock)
             .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX, y: frame.minY)
     }
@@ -164,12 +170,60 @@ final class BarTravelRecorder {
     func begin(chat: SideFade, talk: SideFade, interrupted: Bool) {
         chatFade = chat
         talkFade = talk
+        begun = Date()
+        switches += 1
+        committedSwitch = 0
+        lastInterrupted = interrupted
         if interrupted { midFlight += 1 }
     }
+
+    // The bar layer was drawn. The first time after a switch is the frame the switch reached the
+    // screen: SwiftUI starts the trip and both sides' fades together there, so the fades modelled
+    // here start there too, not at the tap. When the main thread stalls after a tap, timing them
+    // from the tap had them showing Chat's text long before the drawn fade did, and the check
+    // counted crossings that were never on screen. Nothing else changes: the same fades, the same
+    // readable threshold, every frame of the trip sampled.
+    func drawn() {
+        guard switches > 0, committedSwitch != switches else { return }
+        committedSwitch = switches
+        let late = max(0, Date().timeIntervalSince(begun))
+        chatFade.start = chatFade.start.addingTimeInterval(late)
+        talkFade.start = talkFade.start.addingTimeInterval(late)
+        lastCommitMs = Int(late * 1000)
+        if lastCommitMs > longestCommitMs {
+            longestCommitMs = lastCommitMs
+            longestCommit = "\(lastCommitMs)ms@s\(switches)"
+        }
+    }
+    private var committedSwitch = 0
+    private var lastCommitMs = 0
+    private var longestCommitMs = 0
+    // The longest a switch took to reach the screen, and which switch it was
+    private(set) var longestCommit = ""
+    // For reading a crossing: which switch it came in, how long after it, and whether it was
+    // a switch mid flight
+    private var begun = Date.distantPast
+    private var switches = 0
+    private var lastInterrupted = false
+    private var firstOverlap = ""
+
+    // The longest wait, over all switches, from a switch to the first frame of its trip, and the
+    // switch it was: the fades here are timed from the switch, the drawn trip from that frame
+    private(set) var longestStart = ""
+    private var longestStartMs = 0
+    private var sampledSwitch = 0
 
     func sample(_ rect: CGRect) {
         let now = Date()
         samples += 1
+        if sampledSwitch != switches {
+            sampledSwitch = switches
+            let wait = Int(now.timeIntervalSince(begun) * 1000)
+            if wait > longestStartMs {
+                longestStartMs = wait
+                longestStart = "\(wait)ms@s\(switches)"
+            }
+        }
         let chat = chatFade.value(at: now), talk = talkFade.value(at: now)
         let readable = Theme.Motion.readableOpacity
         let hitsChat = chat >= readable && chatFrames.contains { $0.intersects(rect) }
@@ -180,6 +234,13 @@ final class BarTravelRecorder {
             lastOverlap = "\(hitsChat ? "chat" : "talk")@\(String(format: "%.2f", hitsChat ? chat : talk))"
                 + " bar=\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width))x\(Int(rect.height))"
                 + " text=\(Int(text.minX)),\(Int(text.minY)),\(Int(text.width))x\(Int(text.height))"
+                + " switch=\(switches)\(lastInterrupted ? "i" : "")"
+                + " after=\(Int(now.timeIntervalSince(begun) * 1000))ms"
+                + " first=\(firstOverlap.isEmpty ? "this" : firstOverlap)"
+            if firstOverlap.isEmpty {
+                firstOverlap = "s\(switches)@\(Int(now.timeIntervalSince(begun) * 1000))ms"
+                    + "_bar=\(String(format: "%.1f,%.1f,%.1fx%.1f", rect.minX, rect.minY, rect.width, rect.height))"
+            }
         }
     }
 }

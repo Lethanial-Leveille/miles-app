@@ -301,6 +301,44 @@ enum Theme {
         // taken this often
         static let waveformInterval: Double = 0.06
         static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
+        // Lit by the unlock (Unlock2): the bright bar, the mockup's 24 point glow at 0.9 and its
+        // full halo, held still until it settles into Ready
+        static let lit = Look(glowRadius: 24, glowOpacity: 0.9, halo: 1...1)
+    }
+
+    // MARK: Unlock
+
+    // The desk enclosure the bar sits in before Face ID (Unlock2). It is centred on the bar, which
+    // is in Talk's own slot, so the bar never moves when Home takes over.
+    enum Unlock {
+        static let enclosureWidth: CGFloat  = 300
+        static let enclosureHeight: CGFloat = 170
+        static let enclosureRadius: CGFloat = 30
+        // The mockup's 170 degree gradient: lit from the top, dark at the base
+        static let enclosureTop     = Color(hex: 0x2A2E33)
+        static let enclosureMiddle  = Color(hex: 0x1A1D21)
+        static let enclosureBottom  = Color(hex: 0x101214)
+        static let enclosureMiddleStop: CGFloat = 0.45
+        // A hairline of light along the top edge and a dark one along the base
+        static let edgeLightOpacity: Double = 0.10
+        static let edgeShadeOpacity: Double = 0.5
+        static let edgeShadeWidth: CGFloat  = 2
+        // The shadow it casts below itself, and the soft pool on the desk under it
+        static let dropRadius: CGFloat      = 30
+        static let dropOffset: CGFloat      = 30
+        static let dropOpacity: Double      = 0.6
+        static let floorWidth: CGFloat      = 270
+        static let floorHeight: CGFloat     = 26
+        static let floorGap: CGFloat        = 16
+        static let floorOpacity: Double     = 0.7
+        // How far the lock screen's controls sit from the bottom, and the space between them
+        static let controlsBottom: CGFloat  = 40
+        // Room above them when they have to scroll, below the wordmark at its largest
+        static let controlsTop: CGFloat     = 44
+        static let controlsGap: CGFloat     = 14
+        static let controlsSide: CGFloat    = 24
+        // The status line under the wordmark and under the greeting
+        static let statusGap: CGFloat       = 8
     }
 
     // MARK: Approvals
@@ -459,19 +497,47 @@ enum Theme {
         static let switchPillDuration: Double = 0.45
         static let switchPill = Animation.timingCurve(0.3, 0.8, 0.3, 1, duration: switchPillDuration)
 
-        // Unlock: the bar lights, then the enclosure fades and grows while the bar stays put,
-        // then the header and greeting arrive
+        // Unlock (plan 7.7): the bar lights, then the enclosure fades and grows while the bar
+        // stays put, then the header, greeting and status line arrive. Every value is counted
+        // from the moment Face ID or the password succeeds. The spec puts the header at "about
+        // 1300 ms", but the enclosure is still fading until 1400 ms (500 + 900), and the greeting
+        // must appear only once it has gone (mockup correction, Nov 29), so Home starts at the end
+        // of the fade.
         static let unlockLightDuration: Double     = 0.6
         static let unlockEnclosureDelay: Double    = 0.5
         static let unlockEnclosureFade: Double     = 0.9
         static let unlockEnclosureGrow: Double     = 1.2
         static let unlockEnclosureScale: CGFloat   = 1.25
-        static let unlockHeaderDelay: Double       = 1.3
+        static let unlockHeaderDelay: Double       = unlockEnclosureDelay + unlockEnclosureFade
         static let unlockHeaderFade: Double        = 0.7
-        static let unlockLight     = Animation.easeInOut(duration: unlockLightDuration)
-        static let unlockEnclosure = Animation.easeInOut(duration: unlockEnclosureFade).delay(unlockEnclosureDelay)
-        static let unlockGrow      = Animation.easeInOut(duration: unlockEnclosureGrow).delay(unlockEnclosureDelay)
-        static let unlockHeader    = Animation.easeInOut(duration: unlockHeaderFade).delay(unlockHeaderDelay)
+        // The lock screen's own controls (the wordmark, Face ID, the password) leave as it starts
+        static let unlockControlsFade: Double      = 0.4
+        static let unlockControlsHide = Animation.timingCurve(UnlockTimeline.ease.x1, UnlockTimeline.ease.y1,
+                                                              UnlockTimeline.ease.x2, UnlockTimeline.ease.y2,
+                                                              duration: unlockControlsFade)
+        static let unlockTimeline = UnlockTimeline(light: unlockLightDuration,
+                                                   enclosureDelay: unlockEnclosureDelay,
+                                                   enclosureFade: unlockEnclosureFade,
+                                                   enclosureGrow: unlockEnclosureGrow,
+                                                   growScale: unlockEnclosureScale,
+                                                   homeDelay: unlockHeaderDelay,
+                                                   homeFade: unlockHeaderFade)
+        // With Reduce Motion: the same order as crossfades, one after the other, nothing grows
+        static let unlockReducedTimeline = UnlockTimeline(light: crossfadeDuration,
+                                                          enclosureDelay: crossfadeDuration,
+                                                          enclosureFade: crossfadeDuration,
+                                                          enclosureGrow: 0, growScale: 1,
+                                                          homeDelay: 2 * crossfadeDuration,
+                                                          homeFade: crossfadeDuration)
+        static func unlockTimeline(reduced: Bool) -> UnlockTimeline {
+            reduced ? unlockReducedTimeline : unlockTimeline
+        }
+        // Home arriving, on the timeline's own curve, so what SwiftUI draws is what the timeline
+        // (and the debug recorder) says
+        static func unlockHome(_ line: UnlockTimeline) -> Animation {
+            .timingCurve(UnlockTimeline.ease.x1, UnlockTimeline.ease.y1,
+                         UnlockTimeline.ease.x2, UnlockTimeline.ease.y2, duration: line.homeFade)
+        }
 
         // One full cycle of each light bar loop
         // Listening and speaking follow the live audio level instead of the mockup's loops
@@ -492,6 +558,24 @@ enum Theme {
         // Pressed buttons
         static let press = quick
     }
+}
+
+// Reduce Motion as the unlock, the bar and the home shell read it: the system setting, or in a
+// debug build the launch argument -novaReduceMotion, so the UI tests and the recordings can take
+// the Reduce Motion path without changing the simulator's settings. A Release build reads the
+// system setting alone.
+enum MotionPreference {
+    static func reduced(_ system: Bool) -> Bool {
+        #if DEBUG
+        return system || forced
+        #else
+        return system
+        #endif
+    }
+
+    #if DEBUG
+    static let forced = ProcessInfo.processInfo.arguments.contains("-novaReduceMotion")
+    #endif
 }
 
 extension Color {

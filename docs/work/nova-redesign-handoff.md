@@ -264,3 +264,153 @@ If it differs from the Pi's day, the reloads (on open, on return, after each tur
 - The nightly screen's failed fetch of the session itself shows no progress (the app does not yet know
   the session is a review); the tasks failure path is covered by the pure check and the code.
 - Not run: the real Pi, the phone.
+
+## Piece 5: Unlock (Nov 30), built, awaiting review
+
+Branch `design/nova-d-p5` (worktree `nova-design-d-p5`), from `design/nova-d` at 581cb51 (pieces 1 to 4
+and 6 merged).
+
+**Built.**
+- `UnlockView.swift` replaces `LoginView` (deleted). `UnlockGate` is the root: the lock screen
+  (`UnlockStage`: the desk enclosure with the bar asleep in it; `UnlockControls`: the wordmark,
+  "Unlock with Face ID", "Use password") or Home. Face ID is asked for as soon as the lock screen shows,
+  as before. The password sits behind "Use password" with every old behaviour: Unlock disabled while
+  empty, busy while it runs, the Keychain copy for Face ID saved as before, "Use Face ID" back.
+  Failures are said in words beside `exclamationmark.triangle` in primary text, never red.
+- The bar sleeps exactly where Talk's bar lives: the stage lays out an invisible copy of Home's header
+  (`HomeShell.headerRow`) and places the bar with Talk's own rule (`TalkHome.barTop`), ignoring the
+  keyboard. On success the stage and Home swap in the same frame with no animation, and Home's one
+  `BarLayer` draws the bar from then on, with the same enclosure (`UnlockEnclosure`) under it.
+- The enclosure transition runs in Home on one clock, `UnlockTimeline` (pure, with
+  `Tests/UnlockTimelineChecks.swift`; numbers in `Theme.Motion`): the bar lights over 600 ms
+  (asleep to lit, `Theme.Bar.lit`, mixed frame by frame inside `LightBar`), the enclosure fades over
+  900 ms and grows to 1.25 over 1200 ms after 500 ms while the bar stays put, then the header, the
+  greeting and "Connected to your Pi" fade in over 700 ms from 1400 ms while the bar settles into
+  Ready. The lock screen's controls fade over 400 ms as the clock starts. Reduce Motion: the same
+  order as 300 ms crossfades, nothing grows, no loops.
+- The clock starts two screen refreshes after Home is made (`DisplayFrames`, a display link): Home's
+  first layout holds the main thread for a moment on the simulator, and a clock started at once played
+  the first half of the unlock unseen.
+- Routes across unlock (7.4): `HomeShell` calls `PushRouter.tabAppeared` only after the unlock's last
+  fade (at once on a launch already signed in); `nova://sessions` waits the same way. The newest tap
+  still replaces an open sheet, and a decided request still opens on its settled card.
+- "Connected to your Pi" (gap 5.8): never on the lock screen; under "Tap anywhere to talk" in Talk's
+  Ready once `ChatService.connection` is online (the status read Chat makes when Home comes up, or a
+  turn that went through), hidden again when a request finds the Pi out of reach.
+- Nothing opens the mic on unlock (6.4, T1): Talk is in Ready and Home cannot be touched until the
+  enclosure has gone.
+- Fixed on the way (it was on `design/nova-d` since piece 4): the push sheet was attached outside the
+  shell's environment objects, so a tapped approval push crashed Approvals reading its engine. The
+  sheet is now handed the same stores. The UI tests found it.
+
+**Light bar on live mic and output level (what was already there).** Piece 3 already drives the bar
+from his mic level while listening (`SpeechService` input tap through `TalkSession.level`) and from her
+voice while speaking (a tap on `VoicePlayer`'s main mixer, so the bar follows what is actually played),
+with the reflection waveform and the inward and outward looks, read once a frame inside `LightBar`'s
+own `TimelineView`. Nothing was missing against the spec, so nothing was added there.
+
+**Fixtures (DEBUG only).** `-novaUnlock` starts on the lock screen; `-novaUnlockFaceID match|fail|real`
+(`real` is the system prompt, matched with the simulator's notification), `-novaUnlockDelay 1`, a made
+up password that opens only the fixtures (`FixtureUnlock.password`), `-novaPushRoutes
+"approval:13@0,session:3@9"`, and `-novaReduceMotion` (the unlock, the bar and the shell read it with
+the system setting through `MotionPreference`). The Talk probe gains the unlock's stage, where the bar
+slept and where Talk's bar is, frames sampled, layouts that moved the bar, frames with the enclosure
+and Home both showing, text crossing the enclosure or the bar, the enclosure's largest scale, and push
+sheets shown early. With a sheet up the probe rides in the sheet too.
+
+**Decisions I made (each the safer reading).**
+- Home arrives at 1400 ms, not "about 1300": the enclosure is still fading until 500 + 900 ms, and the
+  mockup correction says the greeting appears only once it has gone.
+- The bar settles from lit into Ready over Home's own fade; the mockup leaves it lit, but in the app the
+  bar is Talk's and Ready is what Talk shows.
+- The lit bar holds still (no breath) until it settles: the mockup's lit bar is static.
+- With "Talk opens first" off, the unlock still lands in Talk's slot and the bar then travels to Chat as
+  Home arrives, so the bar never jumps.
+- A launch with a live token still opens straight on Home with no unlock (as before; `AuthManager` did
+  not change when a login is needed).
+- The quiet Face ID at launch stays quiet on failure, as before; the button says why it failed.
+- The password field keeps what was typed after a refusal, as before.
+- The controls fade as the clock starts rather than at the swap, so the fade is seen.
+
+**Proof.** All 14 check executables in `Tests/` pass (one new: `UnlockTimelineChecks`). Debug and Release
+build with no new warnings; the Release app has none of `novaUnlock`, `FixtureUnlock`, "open sesame",
+`novaFixtures`, `novaReduceMotion`, `novaPushRoutes` or `UnlockRecorder`. NovaUITests has 48 tests (5
+new in `UnlockUITests`). Two full runs on 29ac275: run A 46 passed, 2 failed
+(`TalkRulesUITests.testBarNeverCrossesTheCardTextAtTheLargestTextSize`,
+`TalkRulesUITests.testT2TapSendsExactlyTheWordsHeard`); run B 47 passed, 1 failed
+(`TasksTapToEditUITests.testTapRow3TrackTitleShowsNoteOnRow3Only`). The five unlock tests passed in both
+runs. None of the three failures is in code piece 5 touched; see "Flaky tests" below. Screenshots
+(lock screen, the Face ID failure in words, Home after the unlock; normal and largest text) and two
+trimmed recordings (`unlock.mp4`, `unlock-reduce-motion.mp4`) in `docs/design/progress/piece5/`. The
+password refusal screenshot is missing: the secrets hook blocks reading any file whose name contains
+"password", so it could not be checked and was not added.
+
+**Flaky tests (found while proving piece 5).**
+- `testBarNeverCrossesTheApprovalCardText` and `...AtTheLargestTextSize` (piece 3's crossing check). The
+  recorder times each side's fade from the moment `switchTo` runs, but the drawn trip starts at the first
+  frame SwiftUI commits after it. When the main thread stalls after a tap, the model says Chat's text is
+  already showing while the drawn bar is still leaving Talk (Chat's drawn fade is held back by the same
+  stall), and it counts crossings that are not on screen. Evidence from the new probe fields: in the
+  failing runs the crossing came on switch 1, 2033 ms after the tap, with the bar still nearly full size
+  at Talk's height (`first=s1@2033ms_bar=84.0,174.4,223.5x9.8`), and in the largest text failure the
+  slowest trip started 907 ms after its tap; in the nine passing runs the slowest trip start was 133 to
+  198 ms. The rate follows how loaded the Mac is (it failed 3 in 4 while the disk was nearly full, 1 in 8
+  afterwards, and 1 in 3 on base 581cb51), not piece 5: piece 5 changes nothing on the travel or the
+  fades. Fixed after the review (ee944c8): the recorder now times both sides' fades from the frame the
+  switch reached the screen (`BarTravelRecorder.drawn()`, the first draw of the bar layer after the
+  switch, where SwiftUI starts the trip and the fades together). The travel, the fades, the readable
+  threshold and the sampling of every frame are unchanged. The probe's `commit=` shows the slowest
+  switch to reach the screen.
+- `testT2TapSendsExactlyTheWordsHeard` read `sent=0` right after Thinking. Most likely a race in piece
+  3's test (not proven): the phase changes before the fixture has received the chat request, and the
+  test reads `sent` at once. It passed in run B.
+- `testTapRow3TrackTitleShowsNoteOnRow3Only` (the Tasks harness, untouched since main) timed out once
+  waiting for its note.
+
+**Owed to the phone (ask him first, decision 6.5).**
+- Real Face ID through the Keychain item: a cold launch with an expired token, a cancel, and a password
+  login; watch that the bar does not move at the swap and the controls fade.
+- The first layout stall: on the simulator Home's first layout held the main thread for a few hundred
+  ms; on the phone, check the unlock starts promptly after Face ID (Animation Hitches over the unlock).
+- A real notification tapped on a cold launch while locked: it opens only after the greeting appears.
+- Instruments (SwiftUI template): only `LightBar` and `UnlockEnclosure` redraw per frame during the
+  unlock.
+
+**Known limits.**
+- The layouts of Home's very first pass (before anything is drawn) put Talk's slot elsewhere while they
+  settle; the check counts only layouts once frames are drawing, and checks the bar ends where it slept.
+  The recordings show no movement.
+- A password login with the keyboard still up could reach Home before the keyboard has gone; the field
+  gives up focus on submit, and Talk's area is measured without animation, but a very fast login could
+  still show Talk's slot settling while the keyboard leaves.
+- The overlap checks measure text frames against the enclosure's body and the bar's capsule, not their
+  glows or shadow.
+- With the keyboard up, the password field and its button sit over the enclosure (and on an iPhone SE
+  at accessibility3, over the sleeping bar); nothing clips and nothing reaches the wordmark.
+
+**Review fixes (Nov 30, after the Claude review of piece 5).**
+- A session lost mid unlock (a 401, or the token found expired on return) left the lock screen stuck on
+  "Unlocking": `isLoading` is never cleared on success, and the same controls came back. The controls now
+  get a new identity every time the app locks (`UnlockGate.locks`), so they always come back fresh.
+  `-novaUnlockLoseSession 0.2` loses the fixture session that long after the first login, and
+  `UnlockUITests.testASessionLostMidUnlockBringsBackAUsableLockScreen` proves it (it fails with the
+  identity held fixed).
+- VoiceOver: the fading controls are hidden from it once Home is taking over, and `.screenChanged` is
+  posted when Home appears.
+- The smallest phone: on an iPhone SE simulator at accessibility3 with the keyboard up, nothing clipped
+  (`lock-typed-ax3-keyboard-se.png`, `lock-refused-ax3-keyboard-se.png`). The controls now sit in a
+  scroll view that only scrolls when they do not fit, with room left under the wordmark, so a longer
+  failure can never push them into the header. After a refused password the keyboard now comes back (the
+  field was still disabled when focus was asked for).
+- The crossing recorder, as above.
+
+**Proof after the review fixes (ee944c8).** 14 of 14 checks pass. Debug and Release build with no new
+warnings; the Release app has none of `novaUnlock`, `FixtureUnlock`, "open sesame", `novaFixtures`,
+`novaReduceMotion`, `novaPushRoutes`, `novaUnlockLoseSession`, `UnlockRecorder` or `BarTravelRecorder`.
+`TalkRulesUITests` five times: 18 of 18, 18, 18, 18, then 17 (run 5:
+`testT5LongPressFromEveryStateGivesReady`, a tap after a long press never gave Listening; not seen in
+the other 4 runs or the full run). The five crossing tests had 0 overlaps in all 25 of their runs; the
+slowest switch to reach the screen was 381 ms. Full NovaUITests once: 49 of 49 passed (one new test).
+New screenshots: `lock-typed-ax3-keyboard-se.png` and `lock-refused-ax3-keyboard-se.png` (iPhone SE,
+accessibility3, keyboard up); the iPhone 17 Pro screenshots were taken again with the scrolling
+controls and look the same.

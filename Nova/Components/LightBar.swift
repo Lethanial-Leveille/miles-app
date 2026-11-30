@@ -12,8 +12,12 @@ struct LightBar: View {
     var level: () -> Float = { .zero }
     // Stops the loop while nobody can see the bar, such as under a pushed screen
     var isPaused: Bool = false
+    // During the unlock: the bar goes from asleep to lit, holds, then settles into `state`, all
+    // on the unlock's own clock (UnlockTimeline), drawn on this view's own frames
+    var unlock: UnlockLight? = nil
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { MotionPreference.reduced(systemReduceMotion) }
 
     // Raw loudness jumps every buffer; a bar that followed it exactly would flicker
     @State private var smoother = LevelSmoother()
@@ -37,7 +41,10 @@ struct LightBar: View {
     private typealias Bar = Theme.Bar
 
     private var barBody: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops || isPaused)) { context in
+        // The unlock runs its frames even with Reduce Motion (its steps are fades) and for a
+        // state that does not loop; it ends by itself, so nothing keeps going
+        let still = unlock == nil && (reduceMotion || !state.loops)
+        return TimelineView(.animation(minimumInterval: nil, paused: still || isPaused)) { context in
             let look = look(at: context.date)
             ZStack(alignment: .top) {
                 // The light the bar throws behind itself
@@ -140,9 +147,56 @@ struct LightBar: View {
         func reflectionScale(_ i: Int) -> CGFloat {
             i < reflection.count ? reflection[i] : Bar.reflectionRest
         }
+
+        // Part of the way from this look to another, every value in step
+        func mixed(with other: Look, by amount: CGFloat) -> Look {
+            let t = min(max(amount, 0), 1)
+            if t <= 0 { return self }
+            if t >= 1 { return other }
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
+            func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * Double(t) }
+            var look = Look()
+            look.fill = fill.mix(with: other.fill, by: Double(t))
+            look.scaleX = mix(scaleX, other.scaleX)
+            look.scaleY = mix(scaleY, other.scaleY)
+            look.opacity = mix(opacity, other.opacity)
+            look.glowRadius = mix(glowRadius, other.glowRadius)
+            look.glowOpacity = mix(glowOpacity, other.glowOpacity)
+            look.haloOpacity = mix(haloOpacity, other.haloOpacity)
+            look.haloScale = mix(haloScale, other.haloScale)
+            look.reflectionOpacity = mix(reflectionOpacity, other.reflectionOpacity)
+            look.reflection = t < 0.5 ? reflection : other.reflection
+            look.sweep = t < 0.5 ? sweep : other.sweep
+            return look
+        }
     }
 
+    // The state's look, or during the unlock: asleep, lighting to lit, then settling into it
     private func look(at date: Date) -> Look {
+        let base = stateLook(at: date)
+        guard let unlock else { return base }
+        let t = date.timeIntervalSince(unlock.start)
+        let asleep = Self.fixedLook(Bar.asleep, fill: Theme.accentDim)
+        let lit = Self.fixedLook(Bar.lit, fill: Theme.accentBright)
+        let lighting = asleep.mixed(with: lit, by: unlock.timeline.lightProgress(at: t))
+        return lighting.mixed(with: base, by: unlock.timeline.settle(at: t))
+    }
+
+    // A look that holds still: asleep, or lit by the unlock
+    private static func fixedLook(_ spec: Bar.Look, fill: Color) -> Look {
+        var look = Look()
+        look.fill = fill
+        look.scaleX = spec.scaleX.lowerBound
+        look.scaleY = spec.scaleY.lowerBound
+        look.opacity = spec.opacity.lowerBound
+        look.glowRadius = spec.glowRadius
+        look.glowOpacity = spec.glowOpacity
+        look.haloOpacity = spec.halo.lowerBound
+        look.haloScale = spec.haloScale.lowerBound
+        return look
+    }
+
+    private func stateLook(at date: Date) -> Look {
         // Taken modulo the period, because the clock counts seconds since 2001 and a number that
         // large loses the precision a smooth loop needs
         let time = date.timeIntervalSinceReferenceDate
@@ -210,6 +264,12 @@ struct LightBar: View {
         history.record(loudness, at: time, keeping: count)
         return history.samples(count).map { lerp(Bar.reflectionRest...1, $0) }
     }
+}
+
+// The unlock under way: when it started and the timeline it runs
+struct UnlockLight: Equatable {
+    let start: Date
+    let timeline: UnlockTimeline
 }
 
 private func lerp<T: BinaryFloatingPoint>(_ range: ClosedRange<T>, _ t: T) -> T {
