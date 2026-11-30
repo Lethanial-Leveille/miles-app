@@ -36,7 +36,7 @@ struct TasksTabView: View {
         }
         .task { await state.load() }
         .sheet(isPresented: $showingNew) {
-            NewTaskSheet { await state.load() }
+            TasksTabNewTaskSheet { await state.load() }
         }
         .sheet(item: $repeatTask) { task in
             RepeatSheet(task: task) { patch in await state.editRepeat(task, patch) }
@@ -388,7 +388,7 @@ private struct TaskRowView: View {
 }
 
 // The plus button's sheet: a title, today or backlog, an optional due date, or a repeat
-private struct NewTaskSheet: View {
+private struct TasksTabNewTaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onCreated: () async -> Void
 
