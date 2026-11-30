@@ -255,7 +255,7 @@ struct HomeShell: View {
         var to: CGFloat = 0
         var start = Date.distantPast
         var delay: Double = 0
-        var duration: Double = 1
+        var duration: Double = Theme.Motion.barTravelDuration
         // The return trip plays the forward curve backwards in time
         var mirrored = false
 

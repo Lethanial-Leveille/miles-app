@@ -121,7 +121,7 @@ struct SideFade: Equatable {
     var to: CGFloat
     var start = Date.distantPast
     var delay: Double = 0
-    var duration: Double = 1
+    var duration: Double = Theme.Motion.barTravelDuration
 
     func value(at date: Date) -> CGFloat {
         let t = (date.timeIntervalSince(start) - delay) / duration
