@@ -67,10 +67,18 @@ Not tonight; do it when he says.
 them into a local file that git ignores and load it at runtime, with the app working without it. He
 will decide whether `miles-app` goes private.
 
-## Piece 3: Talk and Chat (Nov 30), ready for his phone
+## Piece 3: Talk and Chat (Nov 30), approved and merged
 
-Branch `design/nova-d-p3` (worktree `nova-design-d-p3`), on `design/nova-d` after the rebase onto Nova
-main. Not merged.
+Branch `design/nova-d-p3` (worktree `nova-design-d-p3`), merged into `design/nova-d` on Nov 30 after
+his phone check ("This is better... I'm ready to move on").
+
+**Phone runs.** Run 1 (Instruments SwiftUI + Hitches, iOS 27.2.1, iPhone 17 Pro): three stalls of
+about 1.1 s at mic start, otherwise single dropped frames. Fix: the audio session and engine start
+on a background queue (`AudioRig`). Run 2 was his own hands on test, no Instruments recording, so
+the fix is confirmed by feel, not by a trace. After run 1 he asked for the Talk words to his spec
+(live words small and dim, her reply as two line captions, bar pulls in for him and out for her,
+real waveform, a Talk captions switch in Settings); built in afda314 with `TalkCaptionsChecks`.
+His phone is back on Nova main (c41099f, Release).
 
 **Built.** Talk lives on the home screen (TalkView and Talk Mode are gone). The rules T1 to T9 are one
 pure function (`TalkRules`), carried out by `TalkSession` through a `TalkMic` and a `TalkVoice`. One
