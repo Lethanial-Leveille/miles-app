@@ -108,3 +108,61 @@ Codex allowance, with his OK). Every blocker fixed; the decisions are in plan se
 voice stopped by the next tenth of a second, not within one frame (the code stops it first thing on
 the tap). The Talk speech hints still hold real family names (separate issue, below).
 
+
+## Piece 4a: Approvals, one engine (Nov 30), built, awaiting review
+
+Branch `design/nova-d-p4` (worktree `nova-design-d-p4`), from `design/nova-d` at e85d80f. Half 4b
+(Memory, nightly review, Settings, the screens with no mockup) is not started.
+
+**Built.**
+- `ApprovalEngine` (owned by `HomeShell`, passed down as an environment object) is the one place that
+  approves, skips or answers. Approvals, the reminder review, the pinned card in Talk and in Chat and
+  the push sheet all use it. The decisions are `ApprovalLogic`, a pure type: a 4xx rolls back with
+  the Pi's words; a timeout or lost connection locks the card as "Checking", reads
+  `GET /approvals/{id}` and settles to what the Pi has; if the read fails too it says "Not sure this
+  went through. Pull to check." with no resend. Unsettled ids sit in one lock set for the whole app.
+  Decided requests are kept for Earlier (this launch only) and refreshed for the Mac's result line.
+- Approvals2 restyle (`ApprovalsView`): waiting cards, Earlier, follow up questions with their own
+  options, Canceled's confirm in place of the row (never both on screen), push routing kept.
+- Batch2 (`ReminderReviewView`, new, no new route): pending `imessage` approvals only. Reached from
+  the "N reminders, Review drafts" card in Approvals (shown when two or more texts wait).
+- The "Needs your tap" card (gap 5.9): newest waiting request, pinned above the hint in Talk and above
+  the message bar in Chat, solid, fades in place. A follow up question opens Approvals.
+- Fixtures: five waiting requests (Evallo change, follow up, three reminder drafts), with outcomes
+  chosen by launch argument (see README, Fixtures).
+- `Tests/ApprovalEngineChecks.swift`, `NovaUITests/ApprovalsUITests.swift` (9 tests), and one more
+  Talk test (`testBarNeverCrossesTheApprovalCardText`). The Talk rule tests now launch with
+  `-novaFixturesNoApprovals` so no card sits in their Talk area.
+
+**Decisions I made (each the safer reading).**
+- Skip in the review is the real skip route through the engine (one request, one tap), not a local
+  mark: a local mark would leave the request waiting and forgotten on the Pi.
+- The review caption is "Expires 11:58 AM" under the chat name: the payload has no session time and no
+  member count, only `expires_at`.
+- Two or more waiting texts become one "Review drafts" card in Approvals; one stays an ordinary card.
+- The review's title is "Reminder drafts" (the mockup's "Tomorrow" would be a guess at the date).
+- A row's "Sent" means handed to the Mac ("Sent. Your Mac will deliver it.") until the Mac's own
+  result line replaces it.
+- In Talk at accessibility sizes the pinned card is a label and one "Review" button into Approvals,
+  so it never squeezes Talk's own words.
+- `Theme.Talk.pinnedReserve` (168) is the height of the band above the hint the card is drawn over;
+  the card is an overlay, so Talk gains no height from it (a stack row made the screen overflow
+  when Chat's keyboard opened, and truncated the greeting at the largest text).
+- The lock screen buttons still decide through `PushService.decide`, outside the engine (they run
+  while the app may not be up); the engine refreshes after them.
+
+**Known limits.**
+- `APIService` turns any non 2xx answer that carries a reason into `.rejected`, 5xx included, and
+  Tasks depends on that, so a 5xx with a reason rolls back like a 4xx. The Pi refuses a second
+  decision, so a retry is answered in words.
+- The unsure state's "Pull to check" is the pull to refresh in Approvals (also rechecked on every
+  refresh); Talk and Chat show the same words and a button into Approvals.
+- The pinned card in Chat shrinks the thread by its height when it appears (the spec's inset), so the
+  thread moves; only the card itself fades.
+- No Codex review has been run on this half; Claude's review is next.
+- Owed to the phone: the real mic with the card showing, the success haptic, a real 4xx and timeout.
+
+**Proof.** All checks in `Tests/` pass (10, one new). Debug and Release build with no new warnings;
+Release has no fixture strings. Screenshots, normal and accessibility3, in
+`docs/design/progress/piece4/`: Approvals, Approvals with Earlier, Reminder review, the pinned card in
+Talk and in Chat.

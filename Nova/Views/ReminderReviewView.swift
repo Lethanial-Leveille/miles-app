@@ -176,9 +176,9 @@ private struct DraftRow: View {
 
     // Who it goes to, and when it stops being sendable
     private var caption: String {
-        let chat = draft.chatName ?? "A chat"
-        guard let expires = draft.expiresDate else { return chat }
-        return "\(chat), expires \(expires.formatted(date: .omitted, time: .shortened))"
+        // The chat is the row's title; the time is when it stops being sendable
+        guard let expires = draft.expiresDate else { return "Waiting on you" }
+        return "Expires \(expires.formatted(date: .omitted, time: .shortened))"
     }
 
     // Its own result: Sending, Checking, Sent, Expired, or why it failed. A draft that did not go

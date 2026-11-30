@@ -321,6 +321,8 @@ enum Theme {
         static let statusMinHeight: CGFloat = 46
         // The pinned card stops growing its text here, so it stays clear of Talk's words
         static let pinnedMaxTextSize: DynamicTypeSize = .accessibility2
+        // From here the pinned card in Talk is a label and one button into Approvals
+        static let compactFrom: DynamicTypeSize = .accessibility1
     }
 
     // MARK: Chat

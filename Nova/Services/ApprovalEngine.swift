@@ -235,8 +235,11 @@ final class ApprovalEngine: ObservableObject {
         }
     }
 
-    // A 4xx is the Pi saying no, in words. Anything else (no answer, a dropped connection, a Pi
-    // error, a reply the app could not read) may have landed, so it is read back.
+    // A 4xx is the Pi saying no, in words. Anything else (no answer, a dropped connection, a reply
+    // the app could not read) may have landed, so it is read back. Known limit: APIService turns
+    // any non 2xx answer that carries a reason into `.rejected`, 5xx included, and Tasks relies on
+    // that, so a 5xx with a reason also rolls back here. The Pi refuses a second decision, so a
+    // retry of one that did land is answered in words, never sent twice.
     static func failure(of error: Error) -> ApprovalLogic.Failure {
         switch error as? APIError {
         case .rejected(let message): return .rejected(message)

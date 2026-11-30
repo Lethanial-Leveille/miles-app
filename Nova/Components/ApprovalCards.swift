@@ -41,15 +41,20 @@ struct ApprovalCardView: View {
     // Canceled opens its confirm inside the card, in place of the buttons
     @State private var confirmingCancel = false
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var state: ApprovalLogic.CardState { engine.state(approval.id) }
     private var pinned: Bool { style == .pinned }
+    // In Talk at accessibility sizes there is no room for the words and both buttons without
+    // squeezing Talk's own words, so the card is a label and one button into Approvals
+    private var compact: Bool { reportsInTalk == true && typeSize >= Theme.Decision.compactFrom }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
             // The card's text is what the light bar must never cross (the debug frame check)
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 SectionLabel(label, tint: Theme.accent)
-                words
+                if !compact { words }
             }
             .reportingText(inTalk: reportsInTalk)
             if style == .list, let expires = approval.expiresDate, state == .idle {
@@ -184,7 +189,9 @@ struct ApprovalCardView: View {
 
     @ViewBuilder
     private var buttons: some View {
-        if approval.isStatus || approval.isRescheduleOffer {
+        if compact {
+            PillButton("Review") { nav.openApprovals() }
+        } else if approval.isStatus || approval.isRescheduleOffer {
             if pinned {
                 // A question needs the whole card to answer well, so it opens Approvals
                 PillButton("Open Approvals") { nav.openApprovals() }
