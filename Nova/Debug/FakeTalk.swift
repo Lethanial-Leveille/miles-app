@@ -142,6 +142,7 @@ struct FakeTalkProbe: View {
                     + " sent=\(sent.count)"
                     + " calls=\(FixtureData.approvalCalls.count)"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
+                    + " tripStart=\(recorder.longestStart.isEmpty ? "none" : recorder.longestStart)"
                     + " talkBodies=\(TalkHome.bodyCount) hit=\(recorder.lastOverlap.replacingOccurrences(of: " ", with: "_"))"
                     + Self.unlockPart
                     + " last=\(sent.last ?? "")"

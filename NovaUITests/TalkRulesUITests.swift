@@ -467,6 +467,8 @@ final class TalkRulesUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.2)
         }
         let values = read()
+        // In the log for every run, passing or not, to compare how late trips start
+        print("[TalkRulesUITests] crossing probe: \(probe.label)")
         let samples = Int(values["samples"] ?? "") ?? 0
         XCTAssertGreaterThan(samples, 20, "too few frames sampled: \(probe.label)")
         // The quick switches really came mid flight, so the reversal path was exercised

@@ -167,12 +167,35 @@ final class BarTravelRecorder {
     func begin(chat: SideFade, talk: SideFade, interrupted: Bool) {
         chatFade = chat
         talkFade = talk
+        begun = Date()
+        switches += 1
+        lastInterrupted = interrupted
         if interrupted { midFlight += 1 }
     }
+    // For reading a crossing: which switch it came in, how long after it, and whether it was
+    // a switch mid flight
+    private var begun = Date.distantPast
+    private var switches = 0
+    private var lastInterrupted = false
+    private var firstOverlap = ""
+
+    // The longest wait, over all switches, from a switch to the first frame of its trip, and the
+    // switch it was: the fades here are timed from the switch, the drawn trip from that frame
+    private(set) var longestStart = ""
+    private var longestStartMs = 0
+    private var sampledSwitch = 0
 
     func sample(_ rect: CGRect) {
         let now = Date()
         samples += 1
+        if sampledSwitch != switches {
+            sampledSwitch = switches
+            let wait = Int(now.timeIntervalSince(begun) * 1000)
+            if wait > longestStartMs {
+                longestStartMs = wait
+                longestStart = "\(wait)ms@s\(switches)"
+            }
+        }
         let chat = chatFade.value(at: now), talk = talkFade.value(at: now)
         let readable = Theme.Motion.readableOpacity
         let hitsChat = chat >= readable && chatFrames.contains { $0.intersects(rect) }
@@ -183,6 +206,13 @@ final class BarTravelRecorder {
             lastOverlap = "\(hitsChat ? "chat" : "talk")@\(String(format: "%.2f", hitsChat ? chat : talk))"
                 + " bar=\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width))x\(Int(rect.height))"
                 + " text=\(Int(text.minX)),\(Int(text.minY)),\(Int(text.width))x\(Int(text.height))"
+                + " switch=\(switches)\(lastInterrupted ? "i" : "")"
+                + " after=\(Int(now.timeIntervalSince(begun) * 1000))ms"
+                + " first=\(firstOverlap.isEmpty ? "this" : firstOverlap)"
+            if firstOverlap.isEmpty {
+                firstOverlap = "s\(switches)@\(Int(now.timeIntervalSince(begun) * 1000))ms"
+                    + "_bar=\(String(format: "%.1f,%.1f,%.1fx%.1f", rect.minX, rect.minY, rect.width, rect.height))"
+            }
         }
     }
 }
