@@ -148,13 +148,27 @@ Branch `design/nova-d-p4` (worktree `nova-design-d-p4`), from `design/nova-d` at
 - `Theme.Talk.pinnedReserve` (168) is the height of the band above the hint the card is drawn over;
   the card is an overlay, so Talk gains no height from it (a stack row made the screen overflow
   when Chat's keyboard opened, and truncated the greeting at the largest text).
-- The lock screen buttons still decide through `PushService.decide`, outside the engine (they run
-  while the app may not be up); the engine refreshes after them.
+- The lock screen buttons still decide through `PushService.decide` (they run while the app may not
+  be up), but it and the engine share one lock (`ApprovalLockBox`), so an in app send and a lock
+  screen tap on the same request never both go out; after it the list is refreshed.
+
+**Review fixes (Nov 30, after the first review).** Read back before any rollback; `decide` refuses
+a settled request and a late answer never overwrites a settled state; Send all checks each draft
+again right before it goes (a skip mid run is its own result and out of the summary, a draft held
+by another path is reported as "held"); an expired request is never pinned; a push in the
+foreground refreshes the list; the pinned card keeps to its band in every state (a refusal shows
+the Pi's words, two lines, and "Open Approvals"; accessibility sizes are the compact card); the
+card swallows taps and a 0.5 s hold, text or button, so they never reach Talk; failed and expired
+lines and Earlier rows use the warning symbol, not a tick; Earlier refreshes one pass at a time;
+the pinned slot says "Could not check your approvals." only when it has no data at all.
 
 **Known limits.**
 - `APIService` turns any non 2xx answer that carries a reason into `.rejected`, 5xx included, and
-  Tasks depends on that, so a 5xx with a reason rolls back like a 4xx. The Pi refuses a second
-  decision, so a retry is answered in words.
+  Tasks depends on that, so it is left alone. The engine therefore believes neither a refusal nor a
+  silence: on `.rejected`, `.notFound`, any `.serverError` or no answer it reads the request back
+  once. Not pending: it settles to the Pi's status (the words come from the status, not from the
+  button tapped). Still pending: it rolls back with the Pi's words (408 and 429 count as no answer,
+  so our own words). The read failing: "not sure", locked.
 - The unsure state's "Pull to check" is the pull to refresh in Approvals (also rechecked on every
   refresh); Talk and Chat show the same words and a button into Approvals.
 - The pinned card in Chat shrinks the thread by its height when it appears (the spec's inset), so the

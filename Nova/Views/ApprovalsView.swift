@@ -196,9 +196,12 @@ private struct EarlierRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.gap) {
-            Image(systemName: Theme.Decision.tick)
+            // A tick for what went through; a failure or an expiry gets the warning symbol in
+            // primary text, never a cyan tick
+            let warns = ApprovalLogic.isWarning(status: entry.status)
+            Image(systemName: warns ? Theme.warningSymbol : Theme.Decision.tick)
                 .font(.system(size: Theme.Decision.chipSymbol, weight: Theme.Icon.weight))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(warns ? Theme.textPrimary : Theme.accent)
                 .frame(width: Theme.Decision.chip, height: Theme.Decision.chip)
                 .background(Theme.surfaceRaised, in: Circle())
                 .accessibilityHidden(true)

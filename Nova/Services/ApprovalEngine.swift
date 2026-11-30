@@ -16,6 +16,19 @@ struct ApprovalAPI {
         choose: { try await APIService.chooseApproval(id: $0, choice: $1) })
 }
 
+// The app's one set of requests whose outcome is not settled. The engine and the lock screen path
+// both go through it.
+@MainActor
+final class ApprovalLockBox {
+    static let shared = ApprovalLockBox()
+    private var locks = ApprovalLogic.Locks()
+
+    // True if this call may go ahead; false if the request is already in flight or unsettled
+    func acquire(_ id: Int) -> Bool { locks.acquire(id) }
+    func release(_ id: Int) { locks.release(id) }
+    func contains(_ id: Int) -> Bool { locks.contains(id) }
+}
+
 // A request decided in this launch, for Approvals, Earlier (it is empty after a relaunch: the Pi
 // lists only what is pending)
 struct DecidedApproval: Identifiable, Equatable {
@@ -50,7 +63,11 @@ final class ApprovalEngine: ObservableObject {
     @Published private(set) var successTick = 0
 
     private let api: ApprovalAPI
-    private var locks = ApprovalLogic.Locks()
+    // One lock set for the whole app, shared with the lock screen buttons (PushService.decide), so
+    // an in app send and a lock screen tap on the same request never both go out
+    private var locks: ApprovalLockBox { .shared }
+    private var refreshingEarlier = false
+    private var earlierDirty = false
     private var decisions: [Int: ApprovalDecision] = [:]
     // Settled requests that have left the waiting list
     private var retired: Set<Int> = []
@@ -74,7 +91,8 @@ final class ApprovalEngine: ObservableObject {
     var waiting: [Approval] { (pending.value ?? []).filter { !retired.contains($0.id) } }
 
     // The newest request waiting on him, pinned in Talk and Chat. Nil until the Pi has answered.
-    var pinned: Approval? { ApprovalLogic.newest(waiting) }
+    // One past its expiry is never pinned.
+    var pinned: Approval? { ApprovalLogic.newest(waiting, now: Date()) }
 
     // MARK: Reading
 
@@ -115,13 +133,21 @@ final class ApprovalEngine: ObservableObject {
     }
 
     // Earlier shows the Mac's own result line; read again any that was still waiting on it
+    // One pass at a time: a call while one is running asks for another pass after it, instead of
+    // starting a second set of reads
     func refreshEarlier() async {
-        for entry in earlier where ApprovalLogic.needsMacResult(status: entry.status) {
-            guard let read = try? await api.fetchOne(entry.id) else { continue }
-            guard let index = earlier.firstIndex(where: { $0.id == entry.id }) else { continue }
-            earlier[index].line = ApprovalLogic.earlierLine(read)
-            earlier[index].status = read.status
-        }
+        if refreshingEarlier { earlierDirty = true; return }
+        refreshingEarlier = true
+        defer { refreshingEarlier = false }
+        repeat {
+            earlierDirty = false
+            for entry in earlier where ApprovalLogic.needsMacResult(status: entry.status) {
+                guard let read = try? await api.fetchOne(entry.id) else { continue }
+                guard let index = earlier.firstIndex(where: { $0.id == entry.id }) else { continue }
+                earlier[index].line = ApprovalLogic.earlierLine(read)
+                earlier[index].status = read.status
+            }
+        } while earlierDirty
     }
 
     // MARK: Deciding
@@ -130,7 +156,8 @@ final class ApprovalEngine: ObservableObject {
     // back with the Pi's words; an unknown outcome is read back. A second call for a request
     // that is not settled does nothing, from any screen.
     func decide(_ a: Approval, _ decision: ApprovalDecision, celebrate: Bool = true) async {
-        guard locks.acquire(a.id) else { return }
+        // Never for a request that already settled, and never twice for one in flight anywhere
+        guard state(a.id).settled == nil, locks.acquire(a.id) else { return }
         decisions[a.id] = decision
         set(a.id, .sending(decision))
         let outcome: ApprovalLogic.CardState
@@ -143,13 +170,12 @@ final class ApprovalEngine: ObservableObject {
             }
             outcome = ApprovalLogic.accepted(decision, returned: returned)
         } catch {
-            if let rolledBack = ApprovalLogic.failed(Self.failure(of: error)) {
-                outcome = rolledBack
-            } else {
-                set(a.id, .checking(decision))
-                let read = try? await api.fetchOne(a.id)
-                outcome = ApprovalLogic.readBack(decision, read)
-            }
+            // Neither a refusal nor a silence is believed on its own (7.1): the request is read
+            // back first, and the card says what the Pi has
+            let failure = Self.failure(of: error)
+            set(a.id, .checking(decision))
+            let read = try? await api.fetchOne(a.id)
+            outcome = ApprovalLogic.afterFailure(decision, failure, read: read)
         }
         finish(a.id, decision, outcome, request: a, celebrate: celebrate)
     }
@@ -162,12 +188,18 @@ final class ApprovalEngine: ObservableObject {
         guard !plan.isEmpty else { return }
         sendAllRunning = true
         report = nil
+        var results: [Int: ApprovalLogic.DraftResult] = [:]
         for id in plan {
             guard let draft = shown.first(where: { $0.id == id }) else { continue }
+            // Checked again right before it goes: a draft skipped while this ran is never
+            // approved, and one another path holds is reported, not dropped
+            if let result = ApprovalLogic.skippedOrHeld(state(id)) {
+                results[id] = result
+                continue
+            }
             await decide(draft, .approve, celebrate: false)
+            if let r = ApprovalLogic.draftResult(state(id)) { results[id] = r }
         }
-        var results: [Int: ApprovalLogic.DraftResult] = [:]
-        for id in plan { if let r = ApprovalLogic.draftResult(state(id)) { results[id] = r } }
         let ordered = plan.compactMap { results[$0] }
         let all = ApprovalLogic.allSent(ordered)
         report = SendAllReport(results: results, summary: ApprovalLogic.summary(ordered), allSent: all)
@@ -193,6 +225,11 @@ final class ApprovalEngine: ObservableObject {
 
     private func finish(_ id: Int, _ decision: ApprovalDecision, _ outcome: ApprovalLogic.CardState,
                         request: Approval? = nil, celebrate: Bool = false) {
+        // A late answer never overwrites a request that already settled
+        guard state(id).settled == nil else {
+            locks.release(id)
+            return
+        }
         set(id, outcome)
         if !outcome.isLocked { locks.release(id) }
         guard let settled = outcome.settled else { return }
@@ -235,18 +272,17 @@ final class ApprovalEngine: ObservableObject {
         }
     }
 
-    // A 4xx is the Pi saying no, in words. Anything else (no answer, a dropped connection, a reply
-    // the app could not read) may have landed, so it is read back. Known limit: APIService turns
-    // any non 2xx answer that carries a reason into `.rejected`, 5xx included, and Tasks relies on
-    // that, so a 5xx with a reason also rolls back here. The Pi refuses a second decision, so a
-    // retry of one that did land is answered in words, never sent twice.
+    // What the call said. APIService turns any non 2xx answer that carries a reason into
+    // `.rejected`, 5xx included (Tasks relies on that, so it is left alone), so neither a refusal
+    // nor a silence is believed on its own: decide always reads the request back before it rolls
+    // back or settles. 408 and 429 are read as no answer at all.
     static func failure(of error: Error) -> ApprovalLogic.Failure {
         switch error as? APIError {
-        case .rejected(let message): return .rejected(message)
-        case .notFound: return .rejected("That request is not on the Pi any more.")
-        case .unauthorized: return .rejected(error.localizedDescription)
-        case .serverError(let code) where (400..<500).contains(code):
-            return .rejected(error.localizedDescription)
+        case .rejected(let message): return .refused(message)
+        case .notFound: return .refused("That request is not on the Pi any more.")
+        case .unauthorized: return .refused(error.localizedDescription)
+        case .serverError(let code):
+            return ApprovalLogic.isUnknownStatus(code) ? .unknown : .refused(error.localizedDescription)
         default: return .unknown
         }
     }

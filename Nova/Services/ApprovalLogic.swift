@@ -53,13 +53,19 @@ enum ApprovalLogic {
         var line: String
     }
 
-    // What the phone can tell about a call that did not succeed
+    // What the phone can tell about a call that did not succeed. Neither is believed on its own:
+    // either may have landed, so the request is always read back before the card says anything.
     enum Failure: Equatable {
-        // The Pi answered 4xx and said why
-        case rejected(String)
-        // Anything else: no answer, a dropped connection, a Pi error. It may or may not have landed.
+        // The Pi answered with an error and maybe said why (a 4xx, or any answer with a reason)
+        case refused(String)
+        // No answer, a dropped connection, a timeout (408), too many requests (429), a reply the
+        // app could not read
         case unknown
     }
+
+    // Which status codes are the Pi refusing, and which are "no real answer". 408 and 429 say
+    // nothing about whether the call landed.
+    static func isUnknownStatus(_ code: Int) -> Bool { code == 408 || code == 429 }
 
     // The words the card uses
     static let sendingLine = "Sending"
@@ -89,28 +95,35 @@ enum ApprovalLogic {
         }
     }
 
-    // The call failed. A 4xx rolls back; anything else is unknown and must be read back.
-    static func failed(_ failure: Failure) -> CardState? {
-        switch failure {
-        case .rejected(let message): return .rejected(message)
-        case .unknown: return nil
-        }
-    }
-
-    // After the read back: settle to what the Pi has. A request the Pi still has pending did not
-    // land, so it is waiting again. No answer at all is "not sure".
-    static func readBack(_ decision: ApprovalDecision, _ read: Approval?) -> CardState {
+    // The call failed, and the request has been read back (nil: the read failed). What the Pi has
+    // wins: a request it no longer has pending settles to its status, whatever the call said. One
+    // it still has pending did not land: refused calls roll back with the Pi's words, unknown
+    // ones with ours. No read at all is "not sure".
+    static func afterFailure(_ decision: ApprovalDecision, _ failure: Failure, read: Approval?) -> CardState {
         guard let read else { return .unsure }
-        if read.status == "pending" { return .rejected(stillWaitingLine) }
+        if read.status == "pending" {
+            if case .refused(let message) = failure, !message.isEmpty { return .rejected(message) }
+            return .rejected(stillWaitingLine)
+        }
         return settledState(decision, from: read, choice: nil)
     }
 
-    // A request as the Pi now has it, in words
+    // After a read back with no failure to speak of: the same, in our own words
+    static func readBack(_ decision: ApprovalDecision, _ read: Approval?) -> CardState {
+        afterFailure(decision, .unknown, read: read)
+    }
+
+    // A request as the Pi now has it, in words. The words come from the Pi's status, never from
+    // the button he tapped (a Skip that lost to an Approve says it was approved); the tap only
+    // chooses the wording of an answer to a question.
     private static func settledState(_ decision: ApprovalDecision, from a: Approval, choice: String?) -> CardState {
         switch a.status {
         case "done":
-            let line = a.result.flatMap { $0.isEmpty ? nil : $0 } ?? doneLine(decision, a, choice)
-            return .settled(Settled(kind: decision == .skip ? .skipped : .approved, line: line))
+            if case .choose(let c) = decision, a.result.flatMap({ $0.isEmpty ? nil : $0 }) == nil {
+                return .settled(Settled(kind: .answered, line: Approval.confirmation(choice: choice ?? c, returned: a)))
+            }
+            let line = a.result.flatMap { $0.isEmpty ? nil : $0 } ?? "Done."
+            return .settled(Settled(kind: .approved, line: line))
         case "skipped":
             return .settled(Settled(kind: .skipped, line: "Skipped."))
         case "expired":
@@ -124,14 +137,8 @@ enum ApprovalLogic {
                 return .settled(Settled(kind: .answered,
                                         line: Approval.confirmation(choice: choice ?? c, returned: a)))
             }
-            return .settled(Settled(kind: decision == .skip ? .skipped : .approved,
-                                    line: decision == .skip ? "Skipped." : "Approved. Your Mac will do it now."))
+            return .settled(Settled(kind: .approved, line: "Approved. Your Mac will do it now."))
         }
-    }
-
-    private static func doneLine(_ decision: ApprovalDecision, _ a: Approval, _ choice: String?) -> String {
-        if case .choose(let c) = decision { return Approval.confirmation(choice: choice ?? c, returned: a) }
-        return decision == .skip ? "Skipped." : "Done."
     }
 
     // MARK: Locks
@@ -155,17 +162,34 @@ enum ApprovalLogic {
         case failed(String)
         // The outcome could not be confirmed
         case unsure
+        // He skipped it himself (before or while the Send all ran). Its own result, not a failure,
+        // and not part of the summary.
+        case skipped
+        // Another path (a second screen, the lock screen) had it in flight when its turn came, so
+        // this Send all did not send it. Said, never silently dropped.
+        case held
+    }
+
+    // Whether a request may be sent right now: still waiting on him, with no answer pending
+    static func isEligible(_ state: CardState) -> Bool {
+        switch state {
+        case .idle, .rejected: return true
+        case .sending, .checking, .settled, .unsure: return false
+        }
     }
 
     // The drafts a Send all sends: those shown and still waiting at the moment of the tap, in
     // list order. Anything already decided, in flight or unsettled is left out.
     static func sendAllPlan(shown: [Int], state: (Int) -> CardState) -> [Int] {
-        shown.filter {
-            switch state($0) {
-            case .idle, .rejected: return true
-            case .sending, .checking, .settled, .unsure: return false
-            }
-        }
+        shown.filter { isEligible(state($0)) }
+    }
+
+    // A draft whose turn has come, checked again right before it goes: a draft skipped while the
+    // Send all ran is its own result, and one held by another path is reported. Nil: send it.
+    static func skippedOrHeld(_ state: CardState) -> DraftResult? {
+        if isEligible(state) { return nil }
+        if case .settled(let s) = state, s.kind == .skipped { return .skipped }
+        return .held
     }
 
     // How a draft ended, from its card's final state. Nil while it is still undecided.
@@ -176,7 +200,7 @@ enum ApprovalLogic {
             case .approved, .answered: return .sent
             case .expired: return .expired
             case .failed: return .failed(s.line)
-            case .skipped: return .failed(s.line)
+            case .skipped: return .skipped
             }
         case .rejected(let message):
             return isExpiry(message) ? .expired : .failed(message)
@@ -191,23 +215,28 @@ enum ApprovalLogic {
     }
 
     // The button after a Send all: "2 sent, 1 expired". Only what happened is named.
-    static func summary(_ results: [DraftResult]) -> String {
+    // A draft he skipped is his own choice, not an outcome, so it is left out.
+    static func summary(_ all: [DraftResult]) -> String {
+        let results = all.filter { $0 != .skipped }
         guard !results.isEmpty else { return "Nothing to send" }
         let sent = results.filter { $0 == .sent }.count
         let expired = results.filter { $0 == .expired }.count
         let unsure = results.filter { $0 == .unsure }.count
-        let failed = results.count - sent - expired - unsure
+        let held = results.filter { $0 == .held }.count
+        let failed = results.count - sent - expired - unsure - held
         var parts: [String] = []
         if sent > 0 { parts.append("\(sent) sent") }
         if expired > 0 { parts.append("\(expired) expired") }
         if failed > 0 { parts.append("\(failed) failed") }
         if unsure > 0 { parts.append("\(unsure) not sure") }
+        if held > 0 { parts.append("\(held) held") }
         return parts.joined(separator: ", ")
     }
 
-    // The success haptic is only for a Send all where every draft went
-    static func allSent(_ results: [DraftResult]) -> Bool {
-        !results.isEmpty && results.allSatisfy { $0 == .sent }
+    // The success haptic is only for a Send all where every draft that was not skipped went
+    static func allSent(_ all: [DraftResult]) -> Bool {
+        let results = all.filter { $0 != .skipped }
+        return !results.isEmpty && results.allSatisfy { $0 == .sent }
     }
 
     // MARK: Reading a request
@@ -218,10 +247,18 @@ enum ApprovalLogic {
     // Two or more waiting texts become one "Review drafts" card; a single one stays a normal card
     static let reviewFrom = 2
 
-    // The newest waiting request, the one pinned in Talk and Chat
-    static func newest(_ pending: [Approval]) -> Approval? {
-        pending.filter(\.isPending).max { $0.id < $1.id }
+    // The newest waiting request, the one pinned in Talk and Chat. One past its expiry is never
+    // pinned: the Pi would refuse it.
+    static func newest(_ pending: [Approval], now: Date) -> Approval? {
+        pending.filter { a in
+            a.isPending && (a.expiresDate.map { $0 > now } ?? true)
+        }.max { $0.id < $1.id }
     }
+
+    // The words shown for a settled line: failed and expired are said with the warning symbol,
+    // everything else with a tick
+    static func isWarning(_ kind: Settled.Kind) -> Bool { kind == .failed || kind == .expired }
+    static func isWarning(status: String) -> Bool { status == "failed" || status == "expired" }
 
     // "Expires in 2 hours", from the soonest real expiry. Nil with no expiry known.
     static func expiresIn(_ dates: [Date], now: Date) -> String? {

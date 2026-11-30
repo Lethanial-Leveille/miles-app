@@ -44,17 +44,41 @@ struct ApprovalEngineChecks {
             expect(completed.settled?.line == "Completed. The Mac will mark it in Evallo.", "\(completed)")
         }
 
-        // Rejected: a 4xx rolls back with the Pi's words, unlocked, so it can be tried again
+        // A refusal is read back before the card rolls back (7.1): the Pi may have it after all.
+        // Still pending: roll back with the Pi's words, unlocked, so it can be tried again
         do {
-            let rolled = L.failed(.rejected("This request has expired."))
-            expect(rolled == .rejected("This request has expired."), "rejected")
-            expect(rolled?.isLocked == false, "rejection unlocks")
-            expect(rolled?.settled == nil, "rejection is not settled")
+            let pending = approval(1, status: "pending")
+            let rolled = L.afterFailure(.approve, .refused("The Mac already handled this."), read: pending)
+            expect(rolled == .rejected("The Mac already handled this."), "rejected")
+            expect(!rolled.isLocked && rolled.settled == nil, "rejection unlocks, is not settled")
+            // An unknown failure that is still pending rolls back in our own words
+            expect(L.afterFailure(.approve, .unknown, read: pending) == .rejected(L.stillWaitingLine), "unknown pending")
+            // A refusal (a 5xx with a reason, a 404) whose request the Pi no longer has pending
+            // settles to what the Pi has
+            let done = approval(1, status: "done", result: "Sent from your Mac, just now")
+            let late = L.afterFailure(.approve, .refused("Server busy"), read: done)
+            expect(late.settled?.kind == .approved && late.settled?.line == "Sent from your Mac, just now", "\(late)")
+            // The read failing too is not sure, whatever the call said
+            expect(L.afterFailure(.approve, .refused("Server busy"), read: nil) == .unsure, "refused, no read")
+            // 408 and 429 say nothing about whether it landed
+            expect(L.isUnknownStatus(408) && L.isUnknownStatus(429) && !L.isUnknownStatus(409) && !L.isUnknownStatus(503), "codes")
+        }
+
+        // The words come from the Pi's status, not from the button he tapped
+        do {
+            let approved = approval(1, status: "approved")
+            let skipLost = L.afterFailure(.skip, .unknown, read: approved)
+            expect(skipLost.settled?.kind == .approved && skipLost.settled?.line == "Approved. Your Mac will do it now.", "\(skipLost)")
+            let doneAfterSkip = L.readBack(.skip, approval(1, status: "done", result: "Sent from your Mac, just now"))
+            expect(doneAfterSkip.settled?.kind == .approved && doneAfterSkip.settled?.line == "Sent from your Mac, just now", "done after skip")
+            expect(L.readBack(.approve, approval(1, status: "skipped")).settled?.kind == .skipped, "approve lost to skip")
+            // Only an answer to a question takes its wording from the tap
+            let asked = approval(2, kind: "evallo_status", status: "approved", chat: nil)
+            expect(L.readBack(.choose("Completed"), asked).settled?.line == "Completed. The Mac will mark it in Evallo.", "choose wording")
         }
 
         // Unknown: not a failure. It is read back; there is no card state to show before that.
         do {
-            expect(L.failed(.unknown) == nil, "unknown has no state of its own")
             let checking = L.CardState.checking(.approve)
             expect(checking.isLocked && L.CardState.sending(.skip).isLocked && L.CardState.unsure.isLocked, "locks")
             expect(!L.CardState.idle.isLocked && !L.CardState.rejected("x").isLocked, "unlocked")
@@ -108,6 +132,19 @@ struct ApprovalEngineChecks {
             expect(L.draftResult(.rejected("Mac said no")) == .failed("Mac said no"), "failed")
             expect(L.draftResult(.unsure) == .unsure, "unsure")
             expect(L.draftResult(.idle) == nil && L.draftResult(.sending(.approve)) == nil, "still open")
+            // A skip is its own result, not a failure, and not in the summary
+            expect(L.draftResult(L.accepted(.skip, returned: nil)) == .skipped, "skipped")
+            expect(L.summary([.sent, .skipped, .sent]) == "2 sent", L.summary([.sent, .skipped, .sent]))
+            expect(L.summary([.skipped]) == "Nothing to send", "only skips")
+            expect(L.allSent([.sent, .skipped, .sent]), "skips do not spoil all sent")
+            expect(!L.allSent([.sent, .held]), "held is not sent")
+            expect(L.summary([.sent, .held]) == "1 sent, 1 held", L.summary([.sent, .held]))
+            // Right before a draft goes, it is checked again
+            expect(L.skippedOrHeld(.idle) == nil && L.skippedOrHeld(.rejected("x")) == nil, "still eligible")
+            expect(L.skippedOrHeld(L.accepted(.skip, returned: nil)) == .skipped, "skipped mid run")
+            expect(L.skippedOrHeld(.sending(.approve)) == .held, "held by another path")
+            expect(L.skippedOrHeld(.unsure) == .held && L.skippedOrHeld(.checking(.approve)) == .held, "held")
+            expect(L.skippedOrHeld(L.accepted(.approve, returned: nil)) == .held, "already settled elsewhere")
 
             expect(L.summary([.sent, .sent, .expired]) == "2 sent, 1 expired", L.summary([.sent, .sent, .expired]))
             expect(L.summary([.sent, .sent]) == "2 sent", "all sent")
@@ -141,8 +178,15 @@ struct ApprovalEngineChecks {
             expect(!L.isReviewable(approval(4, status: "done")), "decided text")
             // The newest waiting request is pinned
             let list = [approval(5), approval(9, kind: "evallo_update", chat: nil), approval(7), approval(11, status: "done")]
-            expect(L.newest(list)?.id == 9, "newest \(String(describing: L.newest(list)?.id))")
-            expect(L.newest([]) == nil, "none")
+            // The helper's requests expire at 2026-11-30 21:00 UTC
+            let before = Date(timeIntervalSince1970: 1_796_068_800 - 3600)
+            let after = Date(timeIntervalSince1970: 1_796_068_800 + 3600)
+            expect(L.newest(list, now: before)?.id == 9, "newest \(String(describing: L.newest(list, now: before)?.id))")
+            expect(L.newest([], now: before) == nil, "none")
+            // One past its expiry is never pinned
+            expect(L.newest(list, now: after) == nil, "expired is not pinned")
+            expect(L.isWarning(.failed) && L.isWarning(.expired) && !L.isWarning(.approved), "warning kinds")
+            expect(L.isWarning(status: "failed") && !L.isWarning(status: "done"), "warning statuses")
         }
 
         // "Expires in", from the soonest real expiry

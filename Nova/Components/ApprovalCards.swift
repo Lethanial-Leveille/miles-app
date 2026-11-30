@@ -48,13 +48,20 @@ struct ApprovalCardView: View {
     // In Talk at accessibility sizes there is no room for the words and both buttons without
     // squeezing Talk's own words, so the card is a label and one button into Approvals
     private var compact: Bool { reportsInTalk == true && typeSize >= Theme.Decision.compactFrom }
+    // The pinned card keeps to the band reserved for it in every state: a refusal is the Pi's
+    // words (two lines at most) and a way into Approvals, in place of the request's own words
+    private var showsWords: Bool {
+        if compact { return false }
+        if pinned, case .rejected = state { return false }
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
             // The card's text is what the light bar must never cross (the debug frame check)
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 SectionLabel(label, tint: Theme.accent)
-                if !compact { words }
+                if showsWords { words }
             }
             .reportingText(inTalk: reportsInTalk)
             if style == .list, let expires = approval.expiresDate, state == .idle {
@@ -77,6 +84,7 @@ struct ApprovalCardView: View {
         .sensoryFeedback(.warning, trigger: confirmingCancel) { _, now in now }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approval.card.\(approval.id)")
+        .swallowsTaps(pinned)
     }
 
     private var shape: RoundedRectangle {
@@ -166,19 +174,25 @@ struct ApprovalCardView: View {
             buttons
         case .rejected(let message):
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
-                NoticeLine(text: message)
+                NoticeLine(text: message, lineLimit: pinned ? Theme.Decision.pinnedLines : nil)
                     .accessibilityIdentifier("approval.status.\(approval.id)")
-                buttons
+                if pinned && !compact {
+                    PillButton("Open Approvals") { nav.openApprovals() }
+                } else {
+                    buttons
+                }
             }
         case .sending(let decision):
             StatusLine(text: ApprovalLogic.inFlightLine(decision), id: approval.id)
         case .checking:
             StatusLine(text: ApprovalLogic.checkingLine, id: approval.id)
         case .settled(let settled):
-            StatusLine(text: settled.line, tick: settled.kind != .failed && settled.kind != .expired, id: approval.id)
+            StatusLine(text: settled.line,
+                       mark: ApprovalLogic.isWarning(settled.kind) ? .warning : .tick,
+                       lineLimit: pinned ? Theme.Decision.pinnedLines : nil, id: approval.id)
         case .unsure:
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
-                NoticeLine(text: ApprovalLogic.unsureLine)
+                NoticeLine(text: ApprovalLogic.unsureLine, lineLimit: pinned ? Theme.Decision.pinnedLines : nil)
                     .accessibilityIdentifier("approval.status.\(approval.id)")
                 if pinned {
                     PillButton("Open Approvals", kind: .secondary) { nav.openApprovals() }
@@ -262,21 +276,34 @@ struct ApprovalCardView: View {
 // What a card says once he has decided: Sending, Checking, or what the Pi settled to. It holds
 // the buttons' height so the card does not jump when the buttons give way to it.
 struct StatusLine: View {
+    enum Mark { case none, tick, warning }
+
     let text: String
-    var tick = false
+    var mark: Mark = .none
+    var lineLimit: Int? = nil
     let id: Int
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if tick {
+            switch mark {
+            case .tick:
                 Image(systemName: Theme.Decision.tick)
                     .fontWeight(Theme.Icon.weight)
                     .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
+            case .warning:
+                // A failure or an expiry is said in words with the warning symbol, never a tick
+                Image(systemName: Theme.warningSymbol)
+                    .fontWeight(Theme.Icon.weight)
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityHidden(true)
+            case .none:
+                EmptyView()
             }
             Text(text)
                 .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, minHeight: Theme.Decision.statusMinHeight, alignment: .leading)
@@ -299,6 +326,12 @@ struct PinnedApprovalCard: View {
                 ApprovalCardView(approval: approval, style: .pinned, reportsInTalk: inTalk)
                     .id(approval.id)
                     .transition(.opacity)
+            } else if engine.pending.failure != nil {
+                // Only with no data at all: a refresh that failed over a card already shown keeps
+                // the card
+                NoticeLine(text: "Could not check your approvals.", lineLimit: Theme.Decision.pinnedLines)
+                    .padding(Theme.Space.cardPadding)
+                    .transition(.opacity)
             }
         }
         .animation(Theme.Motion.talkWords, value: engine.pinned?.id)
@@ -306,6 +339,20 @@ struct PinnedApprovalCard: View {
 }
 
 private extension View {
+    // The pinned card sits over Talk's own tap (start, send, cut in) and long press (stop). A tap
+    // or a hold anywhere on the card, its words or its buttons, is the card's and never Talk's:
+    // the card answers both with nothing, and its buttons, being nearer, still take their own taps.
+    @ViewBuilder
+    func swallowsTaps(_ on: Bool) -> some View {
+        if on {
+            contentShape(Rectangle())
+                .onTapGesture {}
+                .onLongPressGesture(minimumDuration: Theme.Talk.longPress) {}
+        } else {
+            self
+        }
+    }
+
     // Reports the frame to the bar's text check, only for a pinned card
     @ViewBuilder
     func reportingText(inTalk: Bool?) -> some View {

@@ -193,7 +193,7 @@ private struct DraftRow: View {
         case .checking:
             StatusLine(text: ApprovalLogic.checkingLine, id: draft.id)
         case .settled(let settled):
-            StatusLine(text: line(settled), tick: settled.kind == .approved || settled.kind == .skipped, id: draft.id)
+            StatusLine(text: line(settled), mark: ApprovalLogic.isWarning(settled.kind) ? .warning : .tick, id: draft.id)
         case .rejected(let message):
             VStack(alignment: .leading, spacing: Theme.Space.buttonGap) {
                 NoticeLine(text: ApprovalLogic.isExpiry(message) ? "Expired. \(message)" : "Failed. \(message)")

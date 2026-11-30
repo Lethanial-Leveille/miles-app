@@ -410,6 +410,7 @@ nonisolated enum FixtureData {
     // answers 409), timeout (the call times out, but the Pi did get it; reading it back answers
     // after a pause), timeoutLost (the call and the read back both time out).
     // -novaApprovalExpired 12,13 makes those ids answer 410, expired.
+    // -novaApprovalDelay 1.5 makes an approve answer that late.
     private static var approvalOutcome: String {
         UserDefaults.standard.string(forKey: "novaApprovalOutcome") ?? "ok"
     }
@@ -473,7 +474,13 @@ nonisolated enum FixtureData {
         if outcome == "timeout" || outcome == "timeoutLost", action != "skip" {
             return FixtureAnswer(body: Data(), failure: .timedOut, delay: 0.3)
         }
-        return action == "choose" ? json(approvalObject(id)) : json(["status": approvalStatus[id] ?? ""])
+        var answer = action == "choose" ? json(approvalObject(id)) : json(["status": approvalStatus[id] ?? ""])
+        // -novaApprovalDelay 1.5: an approve answers that many seconds late, so a Send all takes
+        // long enough for a tap to land while it runs
+        if action == "approve" {
+            answer.delay = UserDefaults.standard.string(forKey: "novaApprovalDelay").flatMap(Double.init) ?? 0
+        }
+        return answer
     }
 
     private static func memories() -> [[String: Any]] {

@@ -376,6 +376,38 @@ final class TalkRulesUITests: XCTestCase {
         crossBothWays()
     }
 
+    // The card in its other states must fit the band held for it: after a refusal and after an
+    // unsure outcome, and at the largest text, the bar still never crosses its text
+    func testBarNeverCrossesARejectedCardText() {
+        launch(extra: ["-novaApprovalOutcome", "reject", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("The Mac already handled this request.")
+        crossBothWays()
+    }
+
+    func testBarNeverCrossesAnUnsureCardText() {
+        launch(extra: ["-novaApprovalOutcome", "timeoutLost", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("Not sure this went through", timeout: 15)
+        crossBothWays()
+    }
+
+    func testBarNeverCrossesTheCardTextAtTheLargestTextSize() {
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                       "-novaApprovalOutcome", "reject", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("The Mac already handled this request.")
+        crossBothWays()
+    }
+
+    private func waitForStatus(_ words: String, timeout: TimeInterval = 10,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let status = app.descendants(matching: .any).matching(identifier: "approval.status.14").firstMatch
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if status.exists, status.label.contains(words) { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("the card never said \"\(words)\"", file: file, line: line)
+    }
+
     private func crossBothWays() {
         for _ in 0..<3 {
             app.buttons["Chat"].tap()

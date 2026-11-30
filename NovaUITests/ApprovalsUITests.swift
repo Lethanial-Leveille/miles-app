@@ -103,6 +103,25 @@ final class ApprovalsUITests: XCTestCase {
         XCTAssertTrue(element("approval.card.13").waitForExistence(timeout: 6), "next card never showed")
     }
 
+    // A tap or a 0.5 s hold anywhere on the card, its words or a button, is never Talk's tap or
+    // long press: Talk stays Ready, the mic closed
+    func testTapsAndHoldsOnThePinnedCardNeverReachTalk() {
+        launch(screen: "talk")
+        XCTAssertTrue(element("approval.card.14").waitForExistence(timeout: 10))
+        let words = element("approval.card.14").staticTexts["Reminder text to Sam"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 3))
+        words.tap()
+        XCTAssertEqual(probeValue("phase"), "ready", probe.label)
+        words.press(forDuration: 1.0)
+        XCTAssertEqual(probeValue("phase"), "ready", probe.label)
+        XCTAssertEqual(probeValue("mic"), "closed", probe.label)
+        // A hold on a button is not Talk's either
+        shown("Skip")?.press(forDuration: 1.0)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(probeValue("phase"), "ready", probe.label)
+        XCTAssertEqual(probeValue("mic"), "closed", probe.label)
+    }
+
     // A tap on Skip decides too, and goes through the same engine
     func testSkipFromThePinnedCard() {
         launch(screen: "talk")
@@ -119,9 +138,12 @@ final class ApprovalsUITests: XCTestCase {
         XCTAssertTrue(element("approval.card.14").waitForExistence(timeout: 10))
         tapShown("Approve")
         waitForLabel("approval.status.14", containing: "The Mac already handled this request.")
-        // Back to waiting: the buttons are there again, nothing was settled
-        waitFor(shown("Approve") != nil, "the card did not roll back")
-        XCTAssertNotNil(shown("Skip"))
+        // Back to waiting, not settled. The pinned card keeps to its band: the Pi's words and a way
+        // into Approvals, where the buttons are there again.
+        waitFor(shown("Open Approvals") != nil, "the pinned card did not show its way into Approvals")
+        tapShown("Open Approvals")
+        // It is waiting again, so it is back among the three drafts to review
+        XCTAssertTrue(app.staticTexts["3 reminders"].waitForExistence(timeout: 6), "the request did not roll back")
         XCTAssertEqual(probeValue("calls"), "1", probe.label)
     }
 
@@ -180,6 +202,20 @@ final class ApprovalsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Send all 2"].exists, "the button did not become the summary")
         XCTAssertTrue(element("review.draft.12").exists)
         XCTAssertTrue(element("review.draft.14").exists)
+    }
+
+    // A skip tapped while the Send all runs: that draft is never approved, and is not a failure
+    func testASkipTappedWhileSendAllRunsIsNeverApproved() {
+        launch(screen: "review", extra: ["-novaApprovalDelay", "1.5"])
+        XCTAssertTrue(app.buttons["Send all 3"].waitForExistence(timeout: 10))
+        app.buttons["Send all 3"].tap()
+        // The first approve is in flight; skip the last draft
+        XCTAssertTrue(app.buttons["Skip Sam"].waitForExistence(timeout: 3))
+        app.buttons["Skip Sam"].tap()
+        waitForLabel("review.summary", containing: "2 sent", timeout: 20)
+        XCTAssertEqual(element("review.summary").label, "2 sent", "a skip is not a failure")
+        // Approve Alex, skip Sam, approve Jordan: Sam was never approved
+        XCTAssertEqual(probeValue("calls"), "3", probe.label)
     }
 
     // One expired draft does not stop the rest, and the summary says so

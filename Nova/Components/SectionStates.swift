@@ -7,6 +7,8 @@ import SwiftUI
 // One quiet line: the warning symbol and a sentence, such as "Could not refresh"
 struct NoticeLine: View {
     let text: String
+    // A line that must not grow: the pinned approval card holds the Pi's words to this many lines
+    var lineLimit: Int? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -14,6 +16,7 @@ struct NoticeLine: View {
                 .fontWeight(Theme.Icon.weight)
                 .accessibilityHidden(true)
             Text(text)
+                .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
         }
         .novaCaption()
