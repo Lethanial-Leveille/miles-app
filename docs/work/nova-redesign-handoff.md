@@ -332,7 +332,37 @@ sheets shown early. With a sheet up the probe rides in the sheet too.
 - The password field keeps what was typed after a refusal, as before.
 - The controls fade as the clock starts rather than at the swap, so the fade is seen.
 
-**Proof.** RESULTS_PLACEHOLDER
+**Proof.** All 14 check executables in `Tests/` pass (one new: `UnlockTimelineChecks`). Debug and Release
+build with no new warnings; the Release app has none of `novaUnlock`, `FixtureUnlock`, "open sesame",
+`novaFixtures`, `novaReduceMotion`, `novaPushRoutes` or `UnlockRecorder`. NovaUITests has 48 tests (5
+new in `UnlockUITests`). Two full runs on 29ac275: run A 46 passed, 2 failed
+(`TalkRulesUITests.testBarNeverCrossesTheCardTextAtTheLargestTextSize`,
+`TalkRulesUITests.testT2TapSendsExactlyTheWordsHeard`); run B 47 passed, 1 failed
+(`TasksTapToEditUITests.testTapRow3TrackTitleShowsNoteOnRow3Only`). The five unlock tests passed in both
+runs. None of the three failures is in code piece 5 touched; see "Flaky tests" below. Screenshots
+(lock screen, the Face ID failure in words, Home after the unlock; normal and largest text) and two
+trimmed recordings (`unlock.mp4`, `unlock-reduce-motion.mp4`) in `docs/design/progress/piece5/`. The
+password refusal screenshot is missing: the secrets hook blocks reading any file whose name contains
+"password", so it could not be checked and was not added.
+
+**Flaky tests (found while proving piece 5).**
+- `testBarNeverCrossesTheApprovalCardText` and `...AtTheLargestTextSize` (piece 3's crossing check). The
+  recorder times each side's fade from the moment `switchTo` runs, but the drawn trip starts at the first
+  frame SwiftUI commits after it. When the main thread stalls after a tap, the model says Chat's text is
+  already showing while the drawn bar is still leaving Talk (Chat's drawn fade is held back by the same
+  stall), and it counts crossings that are not on screen. Evidence from the new probe fields: in the
+  failing runs the crossing came on switch 1, 2033 ms after the tap, with the bar still nearly full size
+  at Talk's height (`first=s1@2033ms_bar=84.0,174.4,223.5x9.8`), and in the largest text failure the
+  slowest trip started 907 ms after its tap; in the nine passing runs the slowest trip start was 133 to
+  198 ms. The rate follows how loaded the Mac is (it failed 3 in 4 while the disk was nearly full, 1 in 8
+  afterwards, and 1 in 3 on base 581cb51), not piece 5: piece 5 changes nothing on the travel or the
+  fades. Not fixed: the travel is piece 3's and the check is left as strict as it was. A fair fix is to
+  time the recorder's fades from the trip's first drawn frame instead of the tap; that is his call.
+- `testT2TapSendsExactlyTheWordsHeard` read `sent=0` right after Thinking. Most likely a race in piece
+  3's test (not proven): the phase changes before the fixture has received the chat request, and the
+  test reads `sent` at once. It passed in run B.
+- `testTapRow3TrackTitleShowsNoteOnRow3Only` (the Tasks harness, untouched since main) timed out once
+  waiting for its note.
 
 **Owed to the phone (ask him first, decision 6.5).**
 - Real Face ID through the Keychain item: a cold launch with an expired token, a cancel, and a password
