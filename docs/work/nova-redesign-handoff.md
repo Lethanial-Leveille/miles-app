@@ -356,8 +356,11 @@ password refusal screenshot is missing: the secrets hook blocks reading any file
   slowest trip started 907 ms after its tap; in the nine passing runs the slowest trip start was 133 to
   198 ms. The rate follows how loaded the Mac is (it failed 3 in 4 while the disk was nearly full, 1 in 8
   afterwards, and 1 in 3 on base 581cb51), not piece 5: piece 5 changes nothing on the travel or the
-  fades. Not fixed: the travel is piece 3's and the check is left as strict as it was. A fair fix is to
-  time the recorder's fades from the trip's first drawn frame instead of the tap; that is his call.
+  fades. Fixed after the review (ee944c8): the recorder now times both sides' fades from the frame the
+  switch reached the screen (`BarTravelRecorder.drawn()`, the first draw of the bar layer after the
+  switch, where SwiftUI starts the trip and the fades together). The travel, the fades, the readable
+  threshold and the sampling of every frame are unchanged. The probe's `commit=` shows the slowest
+  switch to reach the screen.
 - `testT2TapSendsExactlyTheWordsHeard` read `sent=0` right after Thinking. Most likely a race in piece
   3's test (not proven): the phase changes before the fixture has received the chat request, and the
   test reads `sent` at once. It passed in run B.
@@ -382,5 +385,32 @@ password refusal screenshot is missing: the secrets hook blocks reading any file
   still show Talk's slot settling while the keyboard leaves.
 - The overlap checks measure text frames against the enclosure's body and the bar's capsule, not their
   glows or shadow.
-- With the controls over the stage, the password field and its button sit over the lower part of the
-  enclosure while the keyboard is up on a small phone; they never cover the bar on an iPhone 17 Pro.
+- With the keyboard up, the password field and its button sit over the enclosure (and on an iPhone SE
+  at accessibility3, over the sleeping bar); nothing clips and nothing reaches the wordmark.
+
+**Review fixes (Nov 30, after the Claude review of piece 5).**
+- A session lost mid unlock (a 401, or the token found expired on return) left the lock screen stuck on
+  "Unlocking": `isLoading` is never cleared on success, and the same controls came back. The controls now
+  get a new identity every time the app locks (`UnlockGate.locks`), so they always come back fresh.
+  `-novaUnlockLoseSession 0.2` loses the fixture session that long after the first login, and
+  `UnlockUITests.testASessionLostMidUnlockBringsBackAUsableLockScreen` proves it (it fails with the
+  identity held fixed).
+- VoiceOver: the fading controls are hidden from it once Home is taking over, and `.screenChanged` is
+  posted when Home appears.
+- The smallest phone: on an iPhone SE simulator at accessibility3 with the keyboard up, nothing clipped
+  (`lock-typed-ax3-keyboard-se.png`, `lock-refused-ax3-keyboard-se.png`). The controls now sit in a
+  scroll view that only scrolls when they do not fit, with room left under the wordmark, so a longer
+  failure can never push them into the header. After a refused password the keyboard now comes back (the
+  field was still disabled when focus was asked for).
+- The crossing recorder, as above.
+
+**Proof after the review fixes (ee944c8).** 14 of 14 checks pass. Debug and Release build with no new
+warnings; the Release app has none of `novaUnlock`, `FixtureUnlock`, "open sesame", `novaFixtures`,
+`novaReduceMotion`, `novaPushRoutes`, `novaUnlockLoseSession`, `UnlockRecorder` or `BarTravelRecorder`.
+`TalkRulesUITests` five times: 18 of 18, 18, 18, 18, then 17 (run 5:
+`testT5LongPressFromEveryStateGivesReady`, a tap after a long press never gave Listening; not seen in
+the other 4 runs or the full run). The five crossing tests had 0 overlaps in all 25 of their runs; the
+slowest switch to reach the screen was 381 ms. Full NovaUITests once: 49 of 49 passed (one new test).
+New screenshots: `lock-typed-ax3-keyboard-se.png` and `lock-refused-ax3-keyboard-se.png` (iPhone SE,
+accessibility3, keyboard up); the iPhone 17 Pro screenshots were taken again with the scrolling
+controls and look the same.
