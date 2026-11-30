@@ -130,7 +130,9 @@ Nova talks to the Pi at `https://miles.lethanial.com` over HTTPS through a Cloud
 | `/reminders`, `/reminders/{id}` | GET, DELETE | Open reminders and timers |
 | `/lists`, `/lists/{id}/items` | GET | Lists, and one list's items with its purchase history |
 | `/lists/items/{id}/check`, `/lists/items/{id}/uncheck` | POST | Check an item off or put it back, both safe to repeat |
-| `/tasks/today`, `/tasks/{id}/complete` | GET, POST | Today's tasks, and finishing one |
+| `/tasks/overview`, `/tasks` | GET, POST | Today, the next days and the backlog, and adding a task |
+| `/tasks/{id}`, `/tasks/{id}/complete`, `/tasks/{id}/reopen`, `/tasks/{id}/backlog` | PATCH, DELETE, POST | Rename, change the days, delete, finish, reopen, backlog; each write carries an Idempotency-Key |
+| `/tasks/changes/{id}/undo` | POST | Undo the newest change, within 30 minutes |
 | `/auth/device` | POST | A long lived token that can only make the phone's background writes |
 | `/presence/phone` | POST | Home or away, when the geofence is crossed |
 | `/push/register`, `/push/unregister`, `/push/test` | POST | Tell the Pi this phone's push token, forget it at logout, and send a test |
