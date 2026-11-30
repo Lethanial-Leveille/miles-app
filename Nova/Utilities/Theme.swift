@@ -303,6 +303,26 @@ enum Theme {
         static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
     }
 
+    // MARK: Approvals
+
+    // Cards that wait on his tap: in Approvals, the review screen, and pinned in Talk and Chat
+    enum Decision {
+        // How long a settled card keeps its status line before it moves to Earlier
+        static let dwell: Double = 1.6
+        // The pinned card shows this many lines of the words, then the rest is one tap away
+        static let pinnedLines = 2
+        // The drafts in the review screen show this many lines before they scroll inside
+        static let draftLines = 6
+        // The glyph beside a settled status line, and the round chip behind Earlier's tick
+        static let tick = "checkmark"
+        static let chip: CGFloat = 24
+        static let chipSymbol: CGFloat = 14
+        // The card's status line height holds while it swaps from buttons to words
+        static let statusMinHeight: CGFloat = 46
+        // The pinned card stops growing its text here, so it stays clear of Talk's words
+        static let pinnedMaxTextSize: DynamicTypeSize = .accessibility2
+    }
+
     // MARK: Chat
 
     // The thread's layout (Chat2)
@@ -344,8 +364,11 @@ enum Theme {
         static let longPress: Double = 0.5
         // Space between the bar and the words below it
         static let barToText: CGFloat = 44
-        // The band at the bottom of Talk kept for the pinned approval card (piece 4)
-        static let pinnedReserve: CGFloat = 0
+        // The band above the hint kept for the pinned "Needs your tap" card, always, so the card
+        // fades in and out in place and nothing else moves. It is the height of the card with
+        // its label, two lines and its buttons side by side at the default text size; a larger
+        // text size grows the card upward from the hint.
+        static let pinnedReserve: CGFloat = 168
         // Where the top of the bar's frame sits, as a fraction of the Talk area's height, so the
         // words have room under it at every text size
         static let barHeightFraction: CGFloat = 0.2

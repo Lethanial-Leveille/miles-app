@@ -1,0 +1,290 @@
+import SwiftUI
+
+// How the cards that wait on his tap reach other screens: Approvals, and the review of reminder
+// drafts. HomeShell sets it for the stack, and again for the push sheet (which closes first).
+struct ApprovalNav {
+    var openApprovals: () -> Void = {}
+    var openReview: () -> Void = {}
+}
+
+private struct ApprovalNavKey: EnvironmentKey {
+    static let defaultValue = ApprovalNav()
+}
+
+extension EnvironmentValues {
+    var approvalNav: ApprovalNav {
+        get { self[ApprovalNavKey.self] }
+        set { self[ApprovalNavKey.self] = newValue }
+    }
+}
+
+// One request waiting on his tap, as the solid approval card, in Approvals and pinned above the
+// message bar in Talk and Chat. Every tap goes through the one ApprovalEngine, so the card says
+// the same thing on every screen: Sending, Checking, what the Pi settled to, the Pi's refusal in
+// words, or "not sure". The buttons never share the card with a status line.
+struct ApprovalCardView: View {
+    enum Style {
+        // In Approvals: the whole request, every option
+        case list
+        // Pinned in Talk and Chat: compact, and a follow up question opens Approvals instead
+        case pinned
+    }
+
+    let approval: Approval
+    var style: Style = .list
+    var isSelected = false
+
+    @EnvironmentObject private var engine: ApprovalEngine
+    @Environment(\.approvalNav) private var nav
+    // Canceled opens its confirm inside the card, in place of the buttons
+    @State private var confirmingCancel = false
+
+    private var state: ApprovalLogic.CardState { engine.state(approval.id) }
+    private var pinned: Bool { style == .pinned }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            SectionLabel(label, tint: Theme.accent)
+            words
+            if style == .list, let expires = approval.expiresDate, state == .idle {
+                Text("Expires \(expires.formatted(date: .omitted, time: .shortened))")
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+            }
+            lower
+        }
+        .padding(Theme.Space.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.approvalBackground, in: shape)
+        .overlay { shape.strokeBorder(Theme.approvalBorder, lineWidth: Theme.Size.hairline) }
+        .overlay {
+            if isSelected { shape.strokeBorder(Theme.accent, lineWidth: 1.5) }
+        }
+        .dynamicTypeSize(...(pinned ? Theme.Decision.pinnedMaxTextSize : .accessibility5))
+        .animation(Theme.Motion.quick, value: state)
+        .animation(Theme.Motion.quick, value: confirmingCancel)
+        .sensoryFeedback(.warning, trigger: confirmingCancel) { _, now in now }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("approval.card.\(approval.id)")
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+    }
+
+    // MARK: Words
+
+    private var label: String {
+        if pinned { return "Needs your tap" }
+        if approval.isText { return "Text to \(approval.chatName ?? "a chat")" }
+        if approval.isStatus { return "Session follow up" }
+        if approval.isRescheduleOffer { return "Reschedule" }
+        return "Evallo"
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        if approval.isStatus || approval.isRescheduleOffer {
+            VStack(alignment: .leading, spacing: 4) {
+                let name = approval.firstName ?? "the student"
+                Text(approval.isStatus ? "How did \(name)'s session go?" : "Want to reschedule \(name)'s session?")
+                    .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(pinned ? Theme.Decision.pinnedLines : nil)
+                if let when = approval.sessionWhen {
+                    Text(approval.isStatus ? when : "\(when) was canceled.")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+        } else if approval.isText {
+            VStack(alignment: .leading, spacing: 8) {
+                if pinned {
+                    Text(approval.summary)
+                        .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                    if let first = approval.messages.first {
+                        Text(first)
+                            .novaText(Theme.TypeSize.control, lineHeight: Theme.LineHeight.card)
+                            .foregroundStyle(Theme.textMuted)
+                            .lineLimit(Theme.Decision.pinnedLines)
+                    }
+                } else {
+                    messages
+                }
+            }
+        } else {
+            Text(approval.summary)
+                .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(pinned ? Theme.Decision.pinnedLines : nil)
+        }
+    }
+
+    // Each message as it will arrive, in order: the words, then the Zoom link on its own
+    private var messages: some View {
+        let parts = approval.messages
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                if parts.count > 1 {
+                    Text("Message \(index + 1) of \(parts.count)")
+                        .textCase(.uppercase)
+                        .novaLabel()
+                        .foregroundStyle(Theme.textMuted)
+                }
+                Text(part)
+                    .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                    .foregroundStyle(Theme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(Theme.Space.gap)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.selected.opacity(0.6),
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+            }
+        }
+    }
+
+    // MARK: Buttons or status
+
+    // The buttons while it waits; one status line once he has decided. Never both.
+    @ViewBuilder
+    private var lower: some View {
+        switch state {
+        case .idle:
+            buttons
+        case .rejected(let message):
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                NoticeLine(text: message)
+                    .accessibilityIdentifier("approval.status.\(approval.id)")
+                buttons
+            }
+        case .sending(let decision):
+            StatusLine(text: ApprovalLogic.inFlightLine(decision), id: approval.id)
+        case .checking:
+            StatusLine(text: ApprovalLogic.checkingLine, id: approval.id)
+        case .settled(let settled):
+            StatusLine(text: settled.line, tick: settled.kind != .failed && settled.kind != .expired, id: approval.id)
+        case .unsure:
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                NoticeLine(text: ApprovalLogic.unsureLine)
+                    .accessibilityIdentifier("approval.status.\(approval.id)")
+                if pinned {
+                    PillButton("Open Approvals", kind: .secondary) { nav.openApprovals() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if approval.isStatus || approval.isRescheduleOffer {
+            if pinned {
+                // A question needs the whole card to answer well, so it opens Approvals
+                PillButton("Open Approvals") { nav.openApprovals() }
+            } else {
+                followUpButtons
+            }
+        } else {
+            PillButtonPair {
+                PillButton("Approve") { run(.approve) }
+            } second: {
+                PillButton("Skip", kind: .secondary) { run(.skip) }
+            }
+        }
+    }
+
+    // The options the request carries, then Skip for now. Canceled emails the family, so it asks
+    // first, in the card, in place of this row.
+    @ViewBuilder
+    private var followUpButtons: some View {
+        if confirmingCancel {
+            VStack(alignment: .leading, spacing: Theme.Space.buttonGap) {
+                Text("Are you sure? This marks the session Canceled in Evallo, and Evallo emails the family.")
+                    .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                    .foregroundStyle(Theme.textPrimary)
+                PillButton("Yes, cancel it") {
+                    confirmingCancel = false
+                    run(.choose("Canceled"))
+                }
+                PillButton("Go back", kind: .secondary) { confirmingCancel = false }
+            }
+            .transition(.identity)
+        } else {
+            VStack(spacing: Theme.Space.buttonGap) {
+                ForEach(Array(approval.options.enumerated()), id: \.element) { index, option in
+                    if option == "Canceled" {
+                        PillButton(PushService.canceledTitle, kind: .secondary) { confirmingCancel = true }
+                    } else {
+                        PillButton(option, kind: index == firstPrimary ? .primary : .secondary) {
+                            run(.choose(option))
+                        }
+                    }
+                }
+                Button { run(.skip) } label: {
+                    Text("Skip for now")
+                        .novaText(Theme.TypeSize.control)
+                        .foregroundStyle(Theme.textMuted)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .transition(.identity)
+        }
+    }
+
+    // The first option that is not Canceled is the cyan one
+    private var firstPrimary: Int {
+        approval.options.firstIndex { $0 != "Canceled" } ?? 0
+    }
+
+    private func run(_ decision: ApprovalDecision) {
+        // Not tied to this view: leaving the screen must not drop a decision half sent
+        Task { await engine.decide(approval, decision) }
+    }
+}
+
+// What a card says once he has decided: Sending, Checking, or what the Pi settled to. It holds
+// the buttons' height so the card does not jump when the buttons give way to it.
+struct StatusLine: View {
+    let text: String
+    var tick = false
+    let id: Int
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if tick {
+                Image(systemName: Theme.Decision.tick)
+                    .fontWeight(Theme.Icon.weight)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, minHeight: Theme.Decision.statusMinHeight, alignment: .leading)
+        .transition(.opacity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("approval.status.\(id)")
+    }
+}
+
+// The newest request waiting on his tap, pinned in Talk (above the hint) and in Chat (above the
+// message bar). It fades in and out where it is; nothing slides. Solid, never glass.
+struct PinnedApprovalCard: View {
+    @EnvironmentObject private var engine: ApprovalEngine
+
+    var body: some View {
+        ZStack {
+            if let approval = engine.pinned {
+                ApprovalCardView(approval: approval, style: .pinned)
+                    .id(approval.id)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Theme.Motion.talkWords, value: engine.pinned?.id)
+    }
+}

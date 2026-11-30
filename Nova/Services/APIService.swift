@@ -16,9 +16,13 @@ enum APIError: LocalizedError {
     case assignmentChanged
     // The undo route refused (409 or 410) and said why
     case undoRefused(String)
+    // The Pi failed (5xx) and said why. Shown like a rejection, but a caller that must not claim
+    // a decision either way (approvals) reads it as an unknown outcome.
+    case serverDetail(Int, String)
 
     var errorDescription: String? {
         switch self {
+        case .serverDetail(_, let reason): return reason
         case .invalidURL:               return "Internal error: bad URL."
         case .unauthorized:             return "Session expired. Please log in again."
         case .notFound:                 return "Resource not found."
@@ -731,6 +735,7 @@ enum APIService {
             if let data,
                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let detail = object["detail"] as? String, !detail.isEmpty {
+                if http.statusCode >= 500 { throw APIError.serverDetail(http.statusCode, detail) }
                 throw APIError.rejected(detail)
             }
             if http.statusCode == 404 { throw APIError.notFound }

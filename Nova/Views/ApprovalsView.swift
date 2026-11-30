@@ -29,265 +29,195 @@ final class ApprovalRouter: ObservableObject {
     nonisolated func refresh() { Task { @MainActor in self.revision += 1 } }
 }
 
-// Everything the Mac is waiting on, each with the exact words and the chat they go to. One tap
-// approves one request; there is no approve all, on purpose.
+// Approvals2: everything the Mac is waiting on, each with the exact words and the chat they go to,
+// then Earlier, the requests decided in this launch with what the Mac did. One tap approves one
+// request; the only batch is the review of reminder texts (ReminderReviewView), never an Evallo
+// change. Every decision goes through the shared ApprovalEngine, so a card reads the same here as
+// pinned in Talk or Chat.
 struct ApprovalsView: View {
+    @EnvironmentObject private var engine: ApprovalEngine
+    @Environment(\.approvalNav) private var nav
     @ObservedObject private var router = ApprovalRouter.shared
-    @State private var approvals: [Approval] = []
-    @State private var isLoading = true
-    @State private var message: String?
-    @State private var busy: Set<Int> = []
     // The tapped request when it is no longer waiting (done, failed, skipped, expired).
     @State private var settled: Approval?
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            VStack(spacing: 0) {
-                ScreenHeader(title: "Approvals")
-                if let message {
-                    Text(message)
-                        .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                }
-                if isLoading {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                } else if approvals.isEmpty && settled == nil {
-                    Spacer()
-                    Text("NOTHING WAITING")
-                        .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .tracking(3)
-                    Spacer()
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(spacing: 14) {
-                                if let settled { settledCard(settled) }
-                                ForEach(approvals) { card($0).id($0.id) }
-                            }
-                            .padding(16)
-                        }
-                        .refreshable { await load() }
-                        .onAppear { scrollToSelected(proxy) }
-                        .onChange(of: approvals.map(\.id)) { _, _ in scrollToSelected(proxy) }
-                        .onChange(of: router.selectedID) { _, _ in scrollToSelected(proxy) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                        waitingSection
+                        earlierSection
                     }
+                    .padding(.horizontal, Theme.Space.margin)
                 }
+                .refreshable { await engine.refresh(); await engine.refreshEarlier() }
+                .novaScrollEdgeFade()
+                .novaHeaderBar { ScreenHeader(title: "Approvals", padded: false) }
+                .onAppear { scrollToSelected(proxy) }
+                .onChange(of: engine.waiting.map(\.id)) { _, _ in scrollToSelected(proxy) }
+                .onChange(of: router.selectedID) { _, _ in scrollToSelected(proxy) }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: router.revision) { await load() }
+        .task(id: router.revision) {
+            await engine.refresh()
+            await loadSettled()
+        }
+        .task { await engine.refreshEarlier() }
     }
 
     private func scrollToSelected(_ proxy: ScrollViewProxy) {
-        guard let id = router.selectedID, approvals.contains(where: { $0.id == id }) else { return }
-        withAnimation { proxy.scrollTo(id, anchor: .top) }
+        guard let id = router.selectedID, engine.waiting.contains(where: { $0.id == id }) else { return }
+        withAnimation(Theme.Motion.standard) { proxy.scrollTo(id, anchor: .top) }
     }
 
-    // Each message as it will arrive, in order: the words, then the Zoom link on its own.
-    private func messages(_ a: Approval) -> some View {
-        let parts = a.messages
-        return VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
-                if parts.count > 1 {
-                    Text("MESSAGE \(i + 1) OF \(parts.count)")
-                        .novaFont(9, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                }
-                Text(part)
-                    .novaFont(14)
-                    .foregroundColor(Theme.textPrimary)
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.accent.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-        }
-    }
+    // MARK: Waiting
 
-    private func settledCard(_ a: Approval) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("REQUEST #\(a.id) · \(a.status.uppercased())")
-                .novaFont(10, weight: .medium, design: .monospaced)
-                .foregroundColor(a.status == "failed" ? Theme.alert : Theme.textMuted)
-            if a.isText, let chat = a.chatName {
-                Text("TEXT TO \(chat.uppercased())")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                messages(a)
-            } else if a.isStatus || a.isRescheduleOffer {
-                followUpWords(a)
-                if let choice = a.choice {
-                    Text("You chose \(choice).")
-                        .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                }
-            } else {
-                Text(a.summary).novaFont(14).foregroundColor(Theme.textPrimary)
-            }
-            if let result = a.result {
-                Text(result)
-                    .novaFont(12, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .textSelection(.enabled)
-            }
-            Text("Nothing to decide: this request is \(a.status).")
-                .novaFont(10, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.opacity(0.6))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.accent, lineWidth: 1.5))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func card(_ a: Approval) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if a.isText, let chat = a.chatName {
-                Text("TEXT TO \(chat.uppercased())")
-                    .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                messages(a)
-            } else if a.isStatus || a.isRescheduleOffer {
-                Text(a.isStatus ? "SESSION FOLLOW UP" : "RESCHEDULE")
-                    .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                followUpWords(a)
-            } else {
-                Text("EVALLO")
-                    .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                Text(a.summary)
-                    .novaFont(14)
-                    .foregroundColor(Theme.textPrimary)
-            }
-            if let expires = a.expiresDate {
-                Text("Expires \(expires.formatted(date: .omitted, time: .shortened))")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-            }
-            if a.isStatus || a.isRescheduleOffer {
-                followUpButtons(a)
-            } else {
-            HStack(spacing: 12) {
-                Button { decide(a, approve: false) } label: {
-                    Text("Skip").frame(maxWidth: .infinity).padding(.vertical, 10)
-                }
-                .foregroundColor(Theme.textPrimary)
-                .background(Theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                Button { decide(a, approve: true) } label: {
-                    Text("Approve").frame(maxWidth: .infinity).padding(.vertical, 10)
-                }
-                .foregroundColor(Theme.onAccent)
-                .background(Theme.done)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .disabled(busy.contains(a.id))
-            }
-        }
-        .padding(14)
-        .background(Theme.surface.opacity(0.6))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(Theme.accent, lineWidth: router.selectedID == a.id ? 1.5 : 0))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-
-    // Whose session and when, from the request itself
-    private func followUpWords(_ a: Approval) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            let name = a.firstName ?? "the student"
-            Text(a.isStatus ? "How did \(name)'s session go?" : "Want to reschedule \(name)'s session?")
-                .novaFont(16, weight: .medium)
-                .foregroundColor(Theme.textPrimary)
-            if let when = a.sessionWhen {
-                Text(a.isStatus ? when : "\(when) was canceled.")
-                    .novaFont(13)
-                    .foregroundColor(Theme.textPrimary)
-            }
-        }
-    }
-
-    // One tap, one request. Completed and Canceled change Evallo, so there is no batch.
     @ViewBuilder
-    private func followUpButtons(_ a: Approval) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Canceled sits on its own row, under Completed, with its warning right above it.
-            ForEach(a.options, id: \.self) { option in
-                if option == "Canceled" {
-                    Text("Canceled emails the family and cannot be undone.")
-                        .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.alert)
+    private var waitingSection: some View {
+        SectionLabel("Waiting on you")
+        if engine.pending.isFirstLoad {
+            CardGroup {
+                ForEach(0..<Theme.Rows.placeholderRows, id: \.self) { _ in PlaceholderMenuRow() }
+            }
+        } else if let failure = engine.pending.failure {
+            SectionFailure(message: "Could not load your approvals. \(failure)") {
+                Task { await engine.retry() }
+            }
+        } else {
+            let waiting = engine.waiting
+            // Two or more waiting texts are checked together; one stays a card of its own
+            let drafts = waiting.filter {
+                ApprovalLogic.isReviewable($0) && engine.state($0.id).settled == nil && !engine.state($0.id).isLocked
+            }
+            let grouped = drafts.count >= ApprovalLogic.reviewFrom
+            if waiting.isEmpty && settled == nil {
+                Text("Nothing waiting on you.")
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .padding(.vertical, Theme.Space.gap)
+            }
+            if let settled { settledCard(settled) }
+            ForEach(waiting) { approval in
+                if grouped && drafts.contains(where: { $0.id == approval.id }) {
+                    if approval.id == drafts.first?.id { reviewCard(drafts) }
+                } else {
+                    ApprovalCardView(approval: approval, isSelected: router.selectedID == approval.id)
+                        .id(approval.id)
+                        .transition(.opacity)
                 }
-                Button { choose(a, option) } label: {
-                    Text(option == "Canceled" ? PushService.canceledTitle : option)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+            }
+            if engine.pending.refreshFailed {
+                NoticeLine(text: "Could not refresh")
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    // "3 reminders for tomorrow": the one card that leads to the review screen
+    private func reviewCard(_ drafts: [Approval]) -> some View {
+        let names = drafts.compactMap(\.chatName)
+        return ApprovalCard(label: "\(drafts.count) reminders") {
+            Text(draftsLine(names))
+                .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                .foregroundStyle(Theme.textPrimary)
+        } actions: {
+            PillButton("Review drafts") { nav.openReview() }
+        }
+        .id("review")
+        .transition(.opacity)
+    }
+
+    // "Drafts for Alex, Jordan and Sam are ready to check."
+    private func draftsLine(_ names: [String]) -> String {
+        switch names.count {
+        case 0: return "Drafts are ready to check."
+        case 1: return "A draft for \(names[0]) is ready to check."
+        default:
+            let head = names.dropLast().joined(separator: ", ")
+            return "Drafts for \(head) and \(names[names.count - 1]) are ready to check."
+        }
+    }
+
+    // A request opened from a push that is no longer waiting: what became of it
+    private func settledCard(_ a: Approval) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(ApprovalLogic.earlierTitle(a))
+                    .novaText(Theme.TypeSize.body)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(ApprovalLogic.earlierLine(a))
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .textSelection(.enabled)
+                Text("Nothing to decide: this request is \(a.status).")
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+            }
+        }
+        .id("settled")
+    }
+
+    // MARK: Earlier
+
+    @ViewBuilder
+    private var earlierSection: some View {
+        if !engine.earlier.isEmpty {
+            SectionLabel("Earlier")
+                .padding(.top, Theme.Space.gap)
+            CardGroup {
+                ForEach(engine.earlier) { entry in
+                    EarlierRow(entry: entry)
+                        .transition(.opacity)
                 }
-                .foregroundColor(option == "Canceled" ? Theme.textPrimary : Theme.onAccent)
-                .background(option == "Canceled" ? Theme.alert.opacity(0.35) : Theme.done)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
-            Button { decide(a, approve: false) } label: {
-                Text("Skip").frame(maxWidth: .infinity).padding(.vertical, 10)
-            }
-            .foregroundColor(Theme.textPrimary)
-            .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
-        .disabled(busy.contains(a.id))
-    }
-
-    private func choose(_ a: Approval, _ choice: String) {
-        busy.insert(a.id)
-        Task {
-            do {
-                let returned = try await APIService.chooseApproval(id: a.id, choice: choice)
-                message = Approval.confirmation(choice: choice, returned: returned)
-                approvals.removeAll { $0.id == a.id }
-            } catch {
-                message = error.localizedDescription
-                await load()
-            }
-            busy.remove(a.id)
+            .animation(Theme.Motion.standard, value: engine.earlier)
         }
     }
 
-    private func load() async {
-        do {
-            approvals = try await APIService.fetchApprovals()
-            if let id = router.selectedID, !approvals.contains(where: { $0.id == id }) {
-                settled = try? await APIService.fetchApproval(id: id)
-            } else {
-                settled = nil
-            }
-        } catch {
-            message = error.localizedDescription
+    // The tapped request, when the Pi no longer lists it as waiting
+    private func loadSettled() async {
+        guard let id = router.selectedID, !engine.waiting.contains(where: { $0.id == id }) else {
+            settled = nil
+            return
         }
-        isLoading = false
+        settled = try? await APIService.fetchApproval(id: id)
     }
+}
 
-    private func decide(_ a: Approval, approve: Bool) {
-        busy.insert(a.id)
-        Task {
-            do {
-                try await APIService.decideApproval(id: a.id, approve: approve)
-                message = approve ? "Approved. The Mac will do it now." : "Skipped."
-                approvals.removeAll { $0.id == a.id }
-            } catch {
-                message = error.localizedDescription
-                await load()
+// One decided request: a tick, what it was, and what the Mac did ("Sent from your Mac, yesterday
+// 7:02 PM"). This line replaces the old "Your Mac will send shortly" banner.
+private struct EarlierRow: View {
+    let entry: DecidedApproval
+
+    @ScaledMetric(relativeTo: .body) private var minHeight = Theme.Rows.menu - 4
+
+    var body: some View {
+        HStack(spacing: Theme.Space.gap) {
+            Image(systemName: Theme.Decision.tick)
+                .font(.system(size: Theme.Decision.chipSymbol, weight: Theme.Icon.weight))
+                .foregroundStyle(Theme.accent)
+                .frame(width: Theme.Decision.chip, height: Theme.Decision.chip)
+                .background(Theme.surfaceRaised, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                    .novaText(Theme.TypeSize.card)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                Text(entry.line)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .multilineTextAlignment(.leading)
             }
-            busy.remove(a.id)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .padding(.vertical, Theme.Space.buttonGap)
+        .frame(minHeight: minHeight)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("approval.earlier.\(entry.id)")
     }
 }
