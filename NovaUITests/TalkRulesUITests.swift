@@ -12,9 +12,13 @@ final class TalkRulesUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(speech: String? = nil, extra: [String] = [], screen: String = "talk") {
+    // The Talk rules run with nothing waiting on him, so no pinned card sits in the Talk area; the
+    // card has its own tests (ApprovalsUITests), and one here that the bar never crosses its text
+    private func launch(speech: String? = nil, extra: [String] = [], screen: String = "talk",
+                        approvals: Bool = false) {
         app = XCUIApplication()
         var args = ["-novaFixtures", "-novaFakeTalk", "-novaTalkProbe", "-novaStartScreen", screen]
+        if !approvals { args.append("-novaFixturesNoApprovals") }
         if let speech { args += ["-novaFakeSpeech", speech] }
         app.launchArguments = args + extra
         app.launch()
@@ -361,6 +365,18 @@ final class TalkRulesUITests: XCTestCase {
     // the bar's frame never intersects a line of message text
     func testBarNeverCrossesReadableMessageText() {
         launch()
+        crossBothWays()
+    }
+
+    // The same, with the pinned card in Talk and in Chat: its text joins the frames checked
+    func testBarNeverCrossesTheApprovalCardText() {
+        launch(approvals: true)
+        XCTAssertTrue(app.descendants(matching: .any)["approval.card.14"].waitForExistence(timeout: 8),
+                      "the pinned card never showed")
+        crossBothWays()
+    }
+
+    private func crossBothWays() {
         for _ in 0..<3 {
             app.buttons["Chat"].tap()
             Thread.sleep(forTimeInterval: 1.2)

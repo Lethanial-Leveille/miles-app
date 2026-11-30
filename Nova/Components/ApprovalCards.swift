@@ -33,6 +33,8 @@ struct ApprovalCardView: View {
     let approval: Approval
     var style: Style = .list
     var isSelected = false
+    // Pinned in Talk (true) or Chat (false): its text joins the frames the bar must not cross
+    var reportsInTalk: Bool?
 
     @EnvironmentObject private var engine: ApprovalEngine
     @Environment(\.approvalNav) private var nav
@@ -44,8 +46,12 @@ struct ApprovalCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
-            SectionLabel(label, tint: Theme.accent)
-            words
+            // The card's text is what the light bar must never cross (the debug frame check)
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                SectionLabel(label, tint: Theme.accent)
+                words
+            }
+            .reportingText(inTalk: reportsInTalk)
             if style == .list, let expires = approval.expiresDate, state == .idle {
                 Text("Expires \(expires.formatted(date: .omitted, time: .shortened))")
                     .novaCaption()
@@ -214,7 +220,8 @@ struct ApprovalCardView: View {
             VStack(spacing: Theme.Space.buttonGap) {
                 ForEach(Array(approval.options.enumerated()), id: \.element) { index, option in
                     if option == "Canceled" {
-                        PillButton(PushService.canceledTitle, kind: .secondary) { confirmingCancel = true }
+                        // The words that say it emails the family are in the confirm that opens
+                        PillButton("Canceled", kind: .secondary) { confirmingCancel = true }
                     } else {
                         PillButton(option, kind: index == firstPrimary ? .primary : .secondary) {
                             run(.choose(option))
@@ -275,16 +282,26 @@ struct StatusLine: View {
 // The newest request waiting on his tap, pinned in Talk (above the hint) and in Chat (above the
 // message bar). It fades in and out where it is; nothing slides. Solid, never glass.
 struct PinnedApprovalCard: View {
+    // Which side it is pinned on, for the bar's text check
+    let inTalk: Bool
     @EnvironmentObject private var engine: ApprovalEngine
 
     var body: some View {
         ZStack {
             if let approval = engine.pinned {
-                ApprovalCardView(approval: approval, style: .pinned)
+                ApprovalCardView(approval: approval, style: .pinned, reportsInTalk: inTalk)
                     .id(approval.id)
                     .transition(.opacity)
             }
         }
         .animation(Theme.Motion.talkWords, value: engine.pinned?.id)
+    }
+}
+
+private extension View {
+    // Reports the frame to the bar's text check, only for a pinned card
+    @ViewBuilder
+    func reportingText(inTalk: Bool?) -> some View {
+        if let inTalk { reportsMessageText(talk: inTalk) } else { self }
     }
 }

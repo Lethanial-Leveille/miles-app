@@ -9,6 +9,7 @@ import SwiftUI
 // goes (BarSlot.marker) and the visible part of the thread (BarSlot.thread).
 struct ChatView: View {
     @ObservedObject var service: ChatService
+    @EnvironmentObject private var approvals: ApprovalEngine
     // False while Talk is showing or a screen is pushed over Home. Chat's mic only works while
     // Chat is the visible side.
     var isVisible: Bool = true
@@ -67,7 +68,21 @@ struct ChatView: View {
             .novaScrollEdgeFade()
             // The visible thread, so a bar whose message has scrolled away rests at its edge
             .background { threadSlot }
-            .novaMessageBar { messageBar }
+            // The newest request waiting on his tap sits above the bar, solid; the thread ends
+            // above it
+            .novaMessageBar(isPinned: approvals.pinned != nil,
+                            pinned: {
+                                // The bar's content is hoisted out of this view's own hiding, so
+                                // Talk's side must not leave a second card to tap or to read
+                                if isVisible {
+                                    PinnedApprovalCard(inTalk: false)
+                                } else {
+                                    // Keeps its room, so the thread and the bar's marker do not
+                                    // move, but is not there to read or tap
+                                    PinnedApprovalCard(inTalk: false).hidden()
+                                }
+                            },
+                            bar: { messageBar })
             #if DEBUG
             // -novaChatScrollTo 6 holds the thread with that message at the top edge, so a
             // screenshot can show one passing under the header

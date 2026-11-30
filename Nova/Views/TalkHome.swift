@@ -66,6 +66,20 @@ struct TalkHome: View {
             .padding(.bottom, Theme.Space.gap)
             .animation(Theme.Motion.talkWords, value: session.note)
 
+            // "Needs your tap": the band above the hint is always held for it, so the card fades
+            // in and out where it is and nothing else moves. A larger text size grows it upward.
+            // Its buttons take their own taps; the rest of Talk is still one target.
+            // The room is flexible (it gives way when the keyboard squeezes Chat's side, so the
+            // screen never overflows) and the card is drawn over it, growing upward at larger text
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 0, maxHeight: Theme.Talk.pinnedReserve)
+                .layoutPriority(1)
+                .overlay(alignment: .bottom) {
+                    PinnedApprovalCard(inTalk: true)
+                        .padding(.horizontal, Theme.Space.margin)
+                }
+                .padding(.bottom, Theme.Space.gap)
+
             ZStack {
                 if let hint {
                     Text(hint)
@@ -80,9 +94,6 @@ struct TalkHome: View {
             .padding(.horizontal, Theme.Space.margin)
             .padding(.bottom, Theme.Talk.hintBottom)
             .animation(Theme.Motion.talkWords, value: hint)
-
-            // Kept for the pinned "Needs your tap" card, which piece 4 brings
-            Color.clear.frame(height: Theme.Talk.pinnedReserve)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }

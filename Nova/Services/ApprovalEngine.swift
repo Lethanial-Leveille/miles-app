@@ -60,8 +60,8 @@ final class ApprovalEngine: ObservableObject {
     private var generation = 0
     private var observer: AnyCancellable?
 
-    init(api: ApprovalAPI = .live) {
-        self.api = api
+    init(api: ApprovalAPI? = nil) {
+        self.api = api ?? .live
         // A decision made from the lock screen, or a tapped push, asks open screens to reload
         observer = ApprovalRouter.shared.$revision.dropFirst().sink { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -86,9 +86,12 @@ final class ApprovalEngine: ObservableObject {
         do {
             let fresh = try await api.fetchAll()
             guard mine == generation else { return }
-            // A request shown settling keeps its place until it has had its moment
+            // A request shown settling keeps its place until it has had its moment, and one whose
+            // outcome is not known stays where he can see it, locked, whatever the list now says
             let stillShowing = (pending.value ?? []).filter { old in
-                !retired.contains(old.id) && state(old.id).settled != nil && !fresh.contains { $0.id == old.id }
+                let shown = state(old.id)
+                return !retired.contains(old.id) && (shown.settled != nil || shown.isLocked)
+                    && !fresh.contains { $0.id == old.id }
             }
             pending.succeed(fresh.filter { !retired.contains($0.id) } + stillShowing)
         } catch {
