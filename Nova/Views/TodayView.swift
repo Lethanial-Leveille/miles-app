@@ -5,11 +5,15 @@ import SwiftUI
 // reads from the shell's in memory stores, so a return visit shows the last data at once and
 // refreshes quietly.
 //
-// It is a List rather than a ScrollView so a task row can keep the old swipe to Backlog. The
-// strip sits in the header, so it stays in view while the rest scrolls under it and fades out.
-// Tasks behave as they did in the Tasks tab: one tap finishes or reopens, the row shows the new
-// state at once as Sending, the Pi is called, the day is reloaded, and a failure puts the row
-// back and says why.
+// It is a List rather than a ScrollView so a task row keeps the Tasks tab's swipes. The strip
+// sits in the header, so it stays in view while the rest scrolls under it and fades out.
+//
+// Tasks do everything main's Tasks tab did, through the same TasksTabState (same requests, the
+// day guard, Idempotency-Key reuse): the circle finishes or reopens, and the row shows the new
+// state at once as Sending until the Pi has answered; a tap on the title, on its own full width
+// line, edits it in place (a track's title shows why it cannot); the repeat badge opens the
+// repeat sheet; links open; swipe right finishes or reopens, swipe left deletes or moves to the
+// backlog. A delete, a finish or a repeat change offers Undo for five seconds above Add a task.
 struct TodayView: View {
     @EnvironmentObject private var tasks: TasksTabState
     @EnvironmentObject private var schedule: ScheduleStore
@@ -18,6 +22,7 @@ struct TodayView: View {
 
     @State private var selected: Int
     @State private var showingNew = false
+    @State private var repeatTask: NovaTask?
     @State private var editing: CalendarEvent?
     // The Pi's sentence about the last change to an event, like "Moved Gym to 4 PM"
     @State private var lastResult: String?
@@ -78,7 +83,11 @@ struct TodayView: View {
                     }
                 }
                 .novaMessageBar {
-                    PillButton("Add a task", kind: .secondary) { showingNew = true }
+                    VStack(spacing: Theme.Space.gap) {
+                        undoToast
+                        PillButton("Add a task", kind: .secondary) { showingNew = true }
+                    }
+                    .animation(animation, value: tasks.toast)
                 }
                 #if DEBUG
                 .task {
@@ -92,6 +101,9 @@ struct TodayView: View {
         .task { await reload() }
         .sheet(isPresented: $showingNew) {
             NewTaskSheet { await tasks.load() }
+        }
+        .sheet(item: $repeatTask) { task in
+            RepeatSheet(task: task) { patch in await tasks.editRepeat(task, patch) }
         }
         .sheet(item: $editing) { event in
             EventEditor(event: event) { result in
@@ -262,9 +274,20 @@ struct TodayView: View {
         }
         if let message = tasks.message {
             Button { tasks.dismissMessage() } label: {
-                NoticeLine(text: message)
-                    .frame(minHeight: Theme.Size.minTouch)
-                    .contentShape(Rectangle())
+                Group {
+                    if tasks.messageIsWarning {
+                        NoticeLine(text: message)
+                    } else {
+                        // The Pi's own sentence after an undo: news, not a failure
+                        Text(message)
+                            .novaCaption()
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .frame(minHeight: Theme.Size.minTouch)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityHint("Dismisses this message")
@@ -301,11 +324,12 @@ struct TodayView: View {
     }
 
     private var taskPlaceholder: some View {
-        HStack(spacing: Theme.Rows.taskGap) {
+        HStack(spacing: 0) {
             Circle()
                 .strokeBorder(Theme.ring, lineWidth: Theme.Rows.taskRing)
                 .frame(width: Theme.Rows.taskCircle, height: Theme.Rows.taskCircle)
                 .opacity(Theme.Rows.placeholderOpacity)
+                .frame(width: Theme.Size.minTouch, alignment: .leading)
             PlaceholderBar(width: 180)
             Spacer(minLength: 0)
         }
@@ -375,35 +399,101 @@ struct TodayView: View {
 
     private func taskRow(_ task: NovaTask, swipeToBacklog: Bool) -> some View {
         TaskLine(task: task, isDone: isDone(task),
-                 isSending: heading[task.id] != nil || tasks.busy.contains(task.id)) {
-            tap(task)
-        }
+                 isSending: heading[task.id] != nil || tasks.busy.contains(task.id),
+                 onToggle: { toggle(task) },
+                 onRename: { await tasks.rename(task, to: $0) },
+                 onRepeat: { repeatTask = task })
         .todayRow(tight: true)
+        // Swipe right finishes or reopens, the same as the circle
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                toggle(task)
+            } label: {
+                if isDone(task) {
+                    Label("Reopen", systemImage: "arrow.uturn.backward")
+                } else {
+                    Label("Complete", systemImage: "checkmark")
+                }
+            }
+            .tint(isDone(task) ? Theme.ring : Theme.accentDim)
+        }
+        // Swipe left: Delete (the undo toast is its safety net, so it asks nothing), and Backlog
+        // for an open one time task. A track's task is the track's to remove, by voice or chat.
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !task.isTrack {
+                Button {
+                    Task { await tasks.delete(task) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .tint(Theme.ring)
+            }
             if swipeToBacklog {
                 Button {
                     Task { await tasks.moveToBacklog(id: task.id) }
                 } label: {
                     Label("Backlog", systemImage: "tray.and.arrow.down")
                 }
-                .tint(Theme.textMuted)
+                .tint(Theme.border)
             }
         }
     }
 
-    // One tap finishes or reopens, as in the Tasks tab. The row shows where it is heading at
-    // once, marked Sending, because only the Pi can say it is done. When the Pi has answered and
-    // the day is reloaded the row shows what the Pi has; a failure puts it back and the warning
-    // line above says why.
-    private func tap(_ task: NovaTask) {
-        guard let overview = tasks.overview, heading[task.id] == nil else { return }
+    // The circle (or a swipe right) finishes or reopens, as in the Tasks tab. The row shows where
+    // it is heading at once, marked Sending, because only the Pi can say it is done. When the Pi
+    // has answered and the day is reloaded the row shows what the Pi has; a failure puts it back
+    // and the warning line above says why. A finish offers Undo.
+    private func toggle(_ task: NovaTask) {
+        guard let overview = tasks.overview, heading[task.id] == nil, !tasks.busy.contains(task.id) else { return }
         let action = overview.action(for: task)
         withAnimation(animation) { heading[task.id] = !task.isDone }
         Task {
-            await tasks.toggle(action) {
+            await tasks.toggle(action, title: task.displayTitle) {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             }
             withAnimation(animation) { heading[task.id] = nil }
+        }
+    }
+
+    // MARK: Undo
+
+    // Five seconds after a delete, a finish or a repeat change, above Add a task. Solid, like the
+    // pinned approval card, so nothing reads through it. Only the newest change can be undone.
+    @ViewBuilder
+    private var undoToast: some View {
+        if let offer = tasks.toast.offer {
+            HStack(spacing: Theme.Space.gap) {
+                Text(offer.text)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    Task { await tasks.undo() }
+                } label: {
+                    Text(tasks.toast.isUndoing ? "Undoing" : "Undo")
+                        .novaText(Theme.TypeSize.control, weight: .semibold)
+                        .foregroundStyle(tasks.toast.isUndoing ? Theme.textMuted : Theme.accent)
+                        .lineLimit(1)
+                        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(tasks.toast.isUndoing)
+                .accessibilityLabel(tasks.toast.isUndoing ? "Undoing" : "Undo")
+            }
+            .padding(.leading, Theme.Space.cardPadding)
+            .padding(.trailing, Theme.Space.gap / 2)
+            .padding(.vertical, 2)
+            .background(Theme.surfaceRaised,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
+                    .strokeBorder(Theme.border, lineWidth: Theme.Size.hairline)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("today.undo")
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
@@ -512,88 +602,227 @@ private struct ScheduleRow: View {
 
 // MARK: Task row
 
-// 48 points high, with a 24 point circle: a cyan fill with a dark check when done, a 1.5 point
-// ring when open. Under the title, the badges the Tasks tab showed: due date, overdue, must do,
-// a calendar block, daily. A row waiting on the Pi says Sending and never claims done before
-// the Pi has.
+// The Tasks tab's row in the redesign's look. A 24 point circle (a cyan fill with a dark check
+// when done, a 1.5 point ring when open) in its own 44 point button that finishes or reopens.
+// Beside it the title, on its own full width line: a tap there edits it in place (Return saves,
+// the cross puts the old title back), or on a track's task says why it cannot. Under the title
+// the badges (due date, overdue, must do, a calendar block, the track) with the repeat badge a
+// 44 point button that opens the repeat sheet, then the link, a 44 point button too. A row
+// waiting on the Pi says Sending and never claims done before the Pi has.
 private struct TaskLine: View {
     let task: NovaTask
     let isDone: Bool
     let isSending: Bool
-    let onTap: () -> Void
+    let onToggle: () -> Void
+    let onRename: (String) async -> Bool
+    let onRepeat: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var showTrackNote = false
+    @FocusState private var focused: Bool
+
+    private var animation: Animation { reduceMotion ? Theme.Motion.crossfade : Theme.Motion.quick }
+
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: Theme.Rows.taskGap) {
-                circle
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(task.displayTitle)
-                        .novaText(Theme.TypeSize.body)
-                        .foregroundStyle(isDone ? Theme.textMuted : Theme.textPrimary)
-                        .strikethrough(isDone)
+        // The circle and the title's first line share a baseline, so the circle stays level
+        // with the first line at every text size
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Button(action: onToggle) { circleBox }
+                .buttonStyle(.plain)
+                .disabled(isSending)
+                .accessibilityLabel(isDone ? "Reopen \(task.displayTitle)" : "Complete \(task.displayTitle)")
+                .accessibilityValue(isSending ? "Sending" : "")
+
+            VStack(alignment: .leading, spacing: 0) {
+                if editing {
+                    editor
+                } else {
+                    titleLine
+                }
+                if showTrackNote {
+                    Text("This title comes from its track. Change the track by voice or chat.")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
                         .multilineTextAlignment(.leading)
-                    if isSending {
-                        Text("Sending")
-                            .novaCaption()
-                            .foregroundStyle(Theme.textMuted)
-                    } else {
-                        badges
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 4)
+                        .onTapGesture { showTrackNote = false }
+                        .transition(.opacity)
+                }
+                if isSending {
+                    Text("Sending")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.bottom, 4)
+                } else {
+                    badges
+                }
+                if let link = task.link {
+                    TaskLinkButton(link: link)
+                        // The capsule lines up with the title; its tap area reaches past it
+                        .padding(.leading, -Self.badgeInset)
+                }
+            }
+        }
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, minHeight: Theme.Rows.task, alignment: .leading)
+        .animation(animation, value: isDone)
+        .animation(animation, value: isSending)
+        .animation(animation, value: showTrackNote)
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: The circle
+
+    // The circle drawn at the left of a 44 point square. The hidden text gives the square the
+    // title's first baseline, centred, so the two stay level.
+    private var circleBox: some View {
+        ZStack {
+            Text("M")
+                .novaText(Theme.TypeSize.body)
+                .hidden()
+            circle
+        }
+        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch, alignment: .leading)
+        .contentShape(Rectangle())
+        .opacity(isSending ? 0.6 : 1)
+    }
+
+    // MARK: The title
+
+    private var titleLine: some View {
+        Text(task.displayTitle)
+            .novaText(Theme.TypeSize.body)
+            .foregroundStyle(isDone ? Theme.textMuted : Theme.textPrimary)
+            .strikethrough(isDone)
+            .multilineTextAlignment(.leading)
+            .opacity(isSending ? 0.6 : 1)
+            // The title's own line, the full width of the row and 44 points high. The badge line
+            // below has its own 44 point buttons, so the two never overlap.
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { startEditing() }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(task.isTrack ? "Comes from a track" : "Edit the title")
+    }
+
+    // Return saves, the cross puts the old title back
+    private var editor: some View {
+        HStack(spacing: 0) {
+            TextField("Title", text: $draft)
+                .novaText(Theme.TypeSize.body)
+                .foregroundStyle(Theme.textPrimary)
+                .tint(Theme.accent)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { save() }
+                .onChange(of: draft) {
+                    if draft.unicodeScalars.count > 200 {
+                        draft = String(String.UnicodeScalarView(draft.unicodeScalars.prefix(200)))
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(minHeight: Theme.Size.minTouch)
+            Button {
+                cancel()
+            } label: {
+                Image(systemName: "xmark.circle")
+                    .fontWeight(Theme.Icon.weight)
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(width: Theme.Size.minTouch, height: Theme.Size.minTouch)
+                    .contentShape(Rectangle())
             }
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: Theme.Rows.task, alignment: .leading)
-            .opacity(isSending ? 0.6 : 1)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Cancel editing")
         }
-        .buttonStyle(.plain)
-        .disabled(isSending)
-        .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.quick, value: isDone)
-        .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.quick, value: isSending)
-        .accessibilityLabel(isDone ? "Reopen \(task.displayTitle)" : "Complete \(task.displayTitle)")
-        .accessibilityValue(spokenBadges)
     }
+
+    private func startEditing() {
+        guard !isSending else { return }
+        if task.isTrack {
+            showTrackNote.toggle()
+            return
+        }
+        // The full title, not the short one: that is what PATCH changes
+        draft = task.title
+        editing = true
+        focused = true
+    }
+
+    private func cancel() {
+        draft = task.title
+        editing = false
+        focused = false
+    }
+
+    private func save() {
+        let proposed = draft
+        editing = false
+        focused = false
+        Task {
+            if !(await onRename(proposed)) { draft = task.title }
+        }
+    }
+
+    // MARK: Badges
+
+    // The repeat badge's tap area reaches this far past its text on each side
+    private static let badgeInset: CGFloat = 8
 
     @ViewBuilder
     private var badges: some View {
-        if task.dueDate != nil || task.mustDo || task.hasBlock || task.daily || task.overdue {
-            HStack(spacing: 10) {
-                if let due = task.dueDate {
-                    badge("Due \(TaskDate.display(due))", color: task.overdue ? Theme.textPrimary : Theme.textMuted)
-                } else if task.overdue {
-                    badge("Overdue", color: Theme.textPrimary)
-                }
-                if task.mustDo { badge("Must do", color: Theme.accent) }
-                if task.hasBlock { badge("Block", color: Theme.textMuted, icon: "calendar") }
-                if task.daily { badge("Daily", color: Theme.textMuted, icon: "repeat") }
+        if task.dueDate != nil || task.mustDo || task.hasBlock || task.daily || task.overdue || task.isTrack {
+            // Side by side while they fit; at the largest text sizes one under another
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { badgeItems }
+                VStack(alignment: .leading, spacing: 2) { badgeItems }
             }
+            .padding(.bottom, task.daily ? 0 : 4)
         }
     }
 
-    // What the badges say, for VoiceOver, with Sending when the Pi has not answered yet
-    private var spokenBadges: String {
-        var parts: [String] = []
+    @ViewBuilder
+    private var badgeItems: some View {
         if let due = task.dueDate {
-            parts.append("Due \(TaskDate.display(due))")
+            badge("Due \(TaskDate.display(due))", color: task.overdue ? Theme.textPrimary : Theme.textMuted)
+        } else if task.overdue {
+            badge("Overdue", color: Theme.textPrimary)
         }
-        if task.overdue { parts.append("Overdue") }
-        if task.mustDo { parts.append("Must do") }
-        if task.hasBlock { parts.append("Has a calendar block") }
-        if task.daily { parts.append("Daily") }
-        if isSending { parts.append("Sending") }
-        return parts.joined(separator: ", ")
+        if task.mustDo { badge("Must do", color: Theme.accent) }
+        if task.hasBlock { badge("Block", color: Theme.textMuted, icon: "calendar") }
+        if task.daily {
+            // Opens the repeat sheet that changes the days or stops the repeat. 44 points tall
+            // with room around it: a thumb near the badge line must reach this button, not the
+            // title above it.
+            Button(action: onRepeat) {
+                badge(task.repeatLabel ?? "Daily", color: Theme.accent, icon: "repeat")
+                    .padding(.horizontal, Self.badgeInset)
+                    .frame(minHeight: Theme.Size.minTouch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, -Self.badgeInset)
+            .accessibilityLabel("Repeats \(task.repeatLabel ?? "daily"). Change")
+        }
+        if let track = task.track {
+            badge(track.name, color: Theme.textMuted, icon: "point.topleft.down.to.point.bottomright.curvepath")
+        }
     }
 
     private func badge(_ text: String, color: Color, icon: String? = nil) -> some View {
         HStack(spacing: 4) {
-            if let icon { Image(systemName: icon).fontWeight(Theme.Icon.weight) }
+            if let icon {
+                Image(systemName: icon)
+                    .fontWeight(Theme.Icon.weight)
+                    .accessibilityHidden(true)
+            }
             Text(text)
         }
         .novaCaption()
         .foregroundStyle(color)
+        .lineLimit(1)
     }
 
     private var circle: some View {

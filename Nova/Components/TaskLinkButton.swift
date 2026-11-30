@@ -18,15 +18,17 @@ struct TaskLinkButton: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: link.kind == "app" ? "book" : "play.circle")
-                        .novaFont(10)
+                        .fontWeight(Theme.Icon.weight)
+                        .accessibilityHidden(true)
                     Text(link.label)
-                        .novaFont(11, weight: .medium, design: .monospaced)
                         .lineLimit(1)
+                        .minimumScaleFactor(Theme.Pill.titleMinScale)
                 }
-                .foregroundColor(Theme.accent)
-                .padding(.horizontal, 8)
+                .novaText(Theme.TypeSize.caption, weight: .medium)
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: 1))
+                .overlay(Capsule().stroke(Theme.border, lineWidth: Theme.Size.hairline))
                 // The button is 44pt tall with room around the capsule, so a thumb near it
                 // reaches it and never the title above
                 .padding(.horizontal, 8)
@@ -37,8 +39,8 @@ struct TaskLinkButton: View {
             .accessibilityLabel(link.label)
         case .plainText:
             Text(link.label)
-                .novaFont(11, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
+                .novaCaption()
+                .foregroundStyle(Theme.textMuted)
                 .lineLimit(1)
         }
     }

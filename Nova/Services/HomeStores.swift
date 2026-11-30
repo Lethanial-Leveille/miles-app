@@ -17,6 +17,12 @@ final class ScheduleStore: ObservableObject {
 
     @Published private(set) var week = Fetched<CalendarWeek>()
     private var generation = 0
+    private let fetch: () async throws -> CalendarWeek
+
+    // A fetch can be passed in for the debug UI test fake; the app passes none
+    init(fetch: @escaping () async throws -> CalendarWeek = { try await APIService.fetchCalendar(days: ScheduleStore.days) }) {
+        self.fetch = fetch
+    }
 
     func retry() async {
         week.restart()
@@ -27,7 +33,7 @@ final class ScheduleStore: ObservableObject {
         generation += 1
         let mine = generation
         do {
-            let fresh = try await APIService.fetchCalendar(days: Self.days)
+            let fresh = try await fetch()
             guard mine == generation else { return }
             week.succeed(fresh)
         } catch {

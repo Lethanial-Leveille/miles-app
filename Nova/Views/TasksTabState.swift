@@ -79,7 +79,12 @@ final class TasksTabState: ObservableObject {
     @Published private(set) var heading: [Int: Bool] = [:]
     @Published private(set) var toast = UndoToastMachine()
 
-    @Published private var errorMessage: String?
+    // Any new message is a problem to say with the warning symbol, except the Pi's sentence
+    // after an undo went through, which undo() marks as news
+    @Published private var errorMessage: String? {
+        didSet { messageIsNews = false }
+    }
+    @Published private var messageIsNews = false
     @Published private var dayChanged = false
     private var loadSequence = 0
 
@@ -116,6 +121,10 @@ final class TasksTabState: ObservableObject {
         }
         return errorMessage
     }
+
+    // True when the message is a failure or a warning (Today puts the warning symbol beside it);
+    // false for the Pi's own sentence after an undo it carried out
+    var messageIsWarning: Bool { dayChanged || !messageIsNews }
 
     func dismissMessage() {
         dayChanged = false
@@ -264,6 +273,7 @@ final class TasksTabState: ObservableObject {
         do {
             let result = try await undoChange(changeID)
             errorMessage = result.said
+            messageIsNews = true
         } catch {
             errorMessage = error.localizedDescription
         }
