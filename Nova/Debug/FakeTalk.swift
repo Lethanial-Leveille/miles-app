@@ -39,7 +39,7 @@ final class FakeMic: TalkMic {
     }
 
     func open(endOfSpeech: TimeInterval, names: [String],
-              onWords: @escaping (String) -> Void, onEnd: @escaping () -> Void) async -> TalkMicOpened {
+              onWords: @escaping (String) -> Void, onEnd: @escaping (Bool) -> Void) async -> TalkMicOpened {
         feeding?.cancel()
         opens += 1
         isOpen = true
@@ -58,7 +58,7 @@ final class FakeMic: TalkMic {
             try? await Task.sleep(for: .seconds(endOfSpeech))
             guard !Task.isCancelled, let self, self.isOpen else { return }
             self.isOpen = false
-            onEnd()
+            onEnd(false)
         }
         return .open
     }
@@ -83,8 +83,10 @@ final class FakeVoice: TalkVoice {
         return Float(0.5 + 0.35 * sin(t * 9) * sin(t * 1.7))
     }
 
-    func speak(_ text: String) async throws {
+    func speak(_ text: String, onFirstAudio: @escaping () -> Void, onStart: @escaping () -> Void) async throws {
         stop()
+        onFirstAudio()
+        onStart()
         isPlaying = true
         startedAt = Date()
         let seconds = FakeTalk.voiceSeconds
@@ -136,7 +138,7 @@ struct FakeTalkProbe: View {
                     + " mic=\(session.micIsOpen ? "open" : "closed")"
                     + " voice=\(session.voiceIsPlaying ? "playing" : "stopped")"
                     + " sent=\(sent.count)"
-                    + " samples=\(recorder.samples) overlaps=\(recorder.overlaps)"
+                    + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
                     + " talkBodies=\(TalkHome.bodyCount)"
                     + " last=\(sent.last ?? "")"
                 Text(line)

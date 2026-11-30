@@ -17,8 +17,9 @@ final class SpeechService: ObservableObject {
     private var silenceWait: TimeInterval = 2.0
     // Held by listen() until the recording ends, whatever ended it
     private var finished: CheckedContinuation<String, Never>?
-    // Called once when the current recording stops, for open(silence:names:onEnd:)
-    private var onStop: (() -> Void)?
+    // Called once when the current recording stops, for open(silence:names:onEnd:); true when
+    // the recognizer failed
+    private var onStop: ((Bool) -> Void)?
     // Bumped by every start and every stop. A start that was overtaken while it waited for
     // permission gives up instead of installing a second tap on the input (which throws).
     private var starts = 0
@@ -48,8 +49,10 @@ final class SpeechService: ObservableObject {
 
     // Talk's way in: starts recording and says at once whether the mic opened, then calls
     // onEnd once when the recording stops for any reason (the end of speech wait, the
-    // recognizer finishing, or stopRecording). Words arrive through transcript.
-    func open(silence: TimeInterval, names: [String], onEnd: @escaping () -> Void) async -> Opened {
+    // recognizer finishing, or stopRecording). onEnd's argument is true when the recognizer
+    // failed rather than finished, so a half sentence is never taken as a finished one. Words
+    // arrive through transcript.
+    func open(silence: TimeInterval, names: [String], onEnd: @escaping (Bool) -> Void) async -> Opened {
         if isRecording { stopRecording() }
         permissionDenied = false
         starts += 1
@@ -62,15 +65,28 @@ final class SpeechService: ObservableObject {
         return .open
     }
 
+    // Chat's mic button. A second tap while the first is still waiting on permission is a stop,
+    // never a second start.
     func toggleRecording() async {
-        if isRecording {
+        if isRecording || isStarting {
             stopRecording()
         } else {
-            await beginRecording(silence: 2.0, names: [])
+            starts += 1
+            let mine = starts
+            isStarting = true
+            await beginRecording(silence: 2.0, names: [], start: mine)
+            if mine == starts { isStarting = false }
         }
     }
 
+    // A start is waiting on the permission check or the audio session
+    @Published private(set) var isStarting = false
+
     func stopRecording() {
+        stopRecording(failed: false)
+    }
+
+    private func stopRecording(failed: Bool) {
         starts += 1
         silenceTimer?.invalidate()
         silenceTimer = nil
@@ -81,6 +97,7 @@ final class SpeechService: ObservableObject {
         recognitionRequest = nil
         recognitionTask = nil
         isRecording = false
+        isStarting = false
         inputLevel = 0
 
         let waiting = finished
@@ -88,7 +105,7 @@ final class SpeechService: ObservableObject {
         waiting?.resume(returning: transcript)
         let ended = onStop
         onStop = nil
-        ended?()
+        ended?(failed)
     }
 
     // MARK: Private
@@ -133,17 +150,24 @@ final class SpeechService: ObservableObject {
             isRecording = true
             transcript = ""
             lastHeardAt = nil
+            // This recording's number. Every stop and every new start changes starts, so a late
+            // result, error or timer from a recording already stopped is dropped instead of
+            // writing into, or stopping, the one after it.
+            let recording = starts
 
             recognitionTask = recognizer?.recognitionTask(with: request) { [weak self] result, error in
                 guard let self else { return }
                 Task { @MainActor [self] in
+                    guard recording == self.starts else { return }
                     if let result {
                         self.transcript = result.bestTranscription.formattedString
                         self.lastHeardAt = .now
-                        self.resetSilenceTimer()
+                        self.resetSilenceTimer(for: recording)
                     }
-                    if error != nil || result?.isFinal == true {
+                    if result?.isFinal == true {
                         self.stopRecording()
+                    } else if error != nil {
+                        self.stopRecording(failed: true)
                     }
                 }
             }
@@ -153,11 +177,12 @@ final class SpeechService: ObservableObject {
     }
 
     // Restart the silence countdown each time new speech arrives
-    private func resetSilenceTimer() {
+    private func resetSilenceTimer(for recording: Int) {
         silenceTimer?.invalidate()
         silenceTimer = Timer.scheduledTimer(withTimeInterval: silenceWait, repeats: false) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor [self] in
+                guard recording == self.starts else { return }
                 self.stopRecording()
             }
         }

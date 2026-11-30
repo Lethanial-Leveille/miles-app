@@ -55,7 +55,7 @@ struct TalkRulesChecks {
 
             effects = R.reduce(&state, .heard("Second"))
             effects = R.reduce(&state, .tap)
-            expect(state.phase == .thinking && state.held == "Second", "held")
+            expect(state.phase == .thinking && state.held == ["Second"], "held")
             expect(effects == [.closeMic, .tick], "nothing sent while the Pi is busy: \(effects)")
 
             effects = R.reduce(&state, .turnFinished(.reply("First reply", madeRequest: true)))
@@ -87,10 +87,10 @@ struct TalkRulesChecks {
             let thinking = run([.tap, .heard("Hi"), .tap]).0
             let speaking = run([.tap, .heard("Hi"), .tap, .turnFinished(.reply("Hello", madeRequest: false))]).0
             let starts: [(R.State, [R.Effect])] = [
-                (R.State(), [.softHaptic]),
-                (listening, [.closeMic, .softHaptic]),
-                (thinking, [.softHaptic]),
-                (speaking, [.stopVoice, .softHaptic]),
+                (R.State(), [.dropQueued, .softHaptic]),
+                (listening, [.closeMic, .dropQueued, .softHaptic]),
+                (thinking, [.dropQueued, .softHaptic]),
+                (speaking, [.stopVoice, .dropQueued, .softHaptic]),
             ]
             for (start, expected) in starts {
                 var state = start
@@ -135,10 +135,11 @@ struct TalkRulesChecks {
             var listening = run([.tap]).0
             expect(R.reduce(&listening, .leave) == [.closeMic] && listening.phase == .ready, "leave listening")
 
+            // Words he had not finished are never sent for him: they wait in Chat's box
             var spoken = run([.tap, .heard("Remind me at six")]).0
             let effects = R.reduce(&spoken, .leave)
-            expect(effects == [.closeMic, .send("Remind me at six")], "\(effects)")
-            expect(spoken.phase == .ready && spoken.turnOnPi && !spoken.awaiting, "sent, not waited for")
+            expect(effects == [.closeMic, .draft("Remind me at six")], "\(effects)")
+            expect(spoken.phase == .ready && !spoken.turnOnPi, "nothing sent")
 
             var speaking = run([.tap, .heard("Hi"), .tap, .turnFinished(.reply("Hello", madeRequest: false))]).0
             expect(R.reduce(&speaking, .leave) == [.stopVoice] && speaking.phase == .ready, "leave speaking")
@@ -155,6 +156,40 @@ struct TalkRulesChecks {
             expect(held.phase == .ready && held.turnOnPi && !held.awaiting, "held after leaving")
         }
 
+        // Held utterances stay separate turns, sent one at a time; only the last is spoken
+        do {
+            var (state, effects) = run([.tap, .heard("A"), .tap, .tap, .heard("B"), .tap, .tap, .heard("C"), .tap])
+            expect(state.held == ["B", "C"] && state.phase == .thinking, "two held: \(state.held)")
+            effects = R.reduce(&state, .turnFinished(.reply("ra", madeRequest: false)))
+            expect(effects == [.note(.earlierFinished(madeRequest: false)), .send("B")], "\(effects)")
+            expect(!state.awaiting && state.held == ["C"], "B is not waited for")
+            effects = R.reduce(&state, .turnFinished(.reply("rb", madeRequest: false)))
+            expect(effects == [.note(.earlierFinished(madeRequest: false)), .send("C")], "\(effects)")
+            expect(state.awaiting, "C is waited for")
+            effects = R.reduce(&state, .turnFinished(.reply("rc", madeRequest: false)))
+            expect(effects == [.speak("rc")] && state.phase == .speaking, "\(effects)")
+        }
+
+        // An unknown outcome (the connection dropped) sends nothing after it; held words wait in
+        // Chat's box
+        do {
+            var waited = run([.tap, .heard("Book it"), .tap]).0
+            expect(R.reduce(&waited, .turnFinished(.unknown)) == [.note(.unknown)] && waited.phase == .ready, "unknown")
+            var state = run([.tap, .heard("A"), .tap, .tap, .heard("B"), .tap]).0
+            let effects = R.reduce(&state, .turnFinished(.unknown))
+            expect(effects == [.note(.earlierUnknown), .draft("B")], "\(effects)")
+            expect(state.phase == .ready && !state.turnOnPi && state.held.isEmpty, "nothing sent")
+        }
+
+        // A turn taken back before it left the phone frees the Pi slot
+        do {
+            var state = run([.tap, .heard("A"), .tap, .longPress]).0
+            expect(state.turnOnPi, "still marked on the Pi until the session says it was dropped")
+            expect(R.reduce(&state, .turnDropped).isEmpty && !state.turnOnPi, "dropped")
+            let next = R.reduce(&state, .tap)
+            expect(next == [.openMic, .tick], "listens again")
+        }
+
         // Replies that are not speech: quiet and failed turns rest in Ready with a note
         do {
             var quiet = run([.tap, .heard("Hi"), .tap]).0
@@ -165,6 +200,10 @@ struct TalkRulesChecks {
             expect(R.reduce(&voice, .voiceFailed) == [.note(.voiceFailed)] && voice.phase == .ready, "voice failed")
             var mic = run([.tap]).0
             expect(R.reduce(&mic, .micFailed) == [.closeMic, .note(.micUnavailable)] && mic.phase == .ready, "mic failed")
+            // Failing mid sentence never sends the half sentence
+            var half = run([.tap, .heard("Cancel my")]).0
+            expect(R.reduce(&half, .micFailed) == [.closeMic, .draft("Cancel my"), .note(.micStopped)], "mic stopped")
+            expect(!half.turnOnPi, "nothing sent")
         }
 
         // A finished turn nobody sent is ignored

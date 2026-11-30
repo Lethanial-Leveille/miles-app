@@ -234,6 +234,8 @@ enum Theme {
         static let markerHeight: CGFloat   = 4
         // The glow the bar carries as it leaves Talk, easing to the marker's on arrival
         static let travelGlowRadius: CGFloat = 14
+        // The part of the trip over which the live bar fades into the travelling one
+        static let travelHandover: CGFloat = 0.15
         // The soft light the bar throws behind itself
         static let glowWidth: CGFloat      = 280
         static let glowHeight: CGFloat     = 70
@@ -321,6 +323,8 @@ enum Theme {
         static let clockDelay: TimeInterval = 3
         // Send with nothing to send
         static let sendDisabledOpacity: Double = 0.35
+        // How near the bottom still counts as reading the newest message
+        static let followSlack: CGFloat = 60
     }
 
     // MARK: Talk
@@ -368,6 +372,21 @@ enum Theme {
         static let barReturnDelay: Double = chatRevealDelay + chatFadeDuration - barTravelDuration
         static let barReturn = Animation.timingCurve(0.7, 0, 0.7, 0.2, duration: barTravelDuration)
             .delay(barReturnDelay)
+        // A switch mid flight: the same curves, for only the distance left
+        static func barRemaining(_ duration: Double) -> Animation {
+            .timingCurve(0.3, 0.8, 0.3, 1, duration: max(duration, 0.01))
+        }
+        static func barReturnRemaining(_ duration: Double) -> Animation {
+            .timingCurve(0.7, 0, 0.7, 0.2, duration: max(duration, 0.01)).delay(barReturnDelay)
+        }
+        // One side of Talk and Chat fading, ease in out
+        static func sideFade(duration: Double, delay: Double) -> Animation {
+            .easeInOut(duration: duration).delay(delay)
+        }
+        // The side leaving when a switch comes mid flight
+        static let interruptedHide: Double = 0.12
+        // Below this opacity a line is a ghost, not something to read
+        static let readableOpacity: CGFloat = 0.15
 
         // Talk and Chat crossfade. The incoming side waits, so the bar leads.
         static let chatRevealDelay: Double = 0.35

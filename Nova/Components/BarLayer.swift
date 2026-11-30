@@ -70,7 +70,13 @@ struct BarLayer: View, Animatable {
             } else if progress >= 0.999, let markerFrame {
                 marker(at: markerFrame)
             } else if let talkFrame, let markerFrame {
-                travelling(talk: talkFrame, marker: markerFrame)
+                // The live bar hands over to the travelling one over the first part of the trip,
+                // so its breath, brightness and halo fade rather than switch off
+                let handover = min(progress / Theme.Bar.travelHandover, 1)
+                if handover < 1 {
+                    fullBar(in: talkFrame).opacity(Double(1 - handover))
+                }
+                travelling(talk: talkFrame, marker: markerFrame).opacity(Double(handover))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -108,44 +114,61 @@ struct BarLayer: View, Animatable {
     }
 }
 
+// One side's fade (Talk's or Chat's words) for a switch: from where it was, to its target,
+// after a delay, ease in out. HomeShell runs it and the debug recorder reads the same values.
+struct SideFade: Equatable {
+    var from: CGFloat
+    var to: CGFloat
+    var start = Date.distantPast
+    var delay: Double = 0
+    var duration: Double = 1
+
+    func value(at date: Date) -> CGFloat {
+        let t = (date.timeIntervalSince(start) - delay) / duration
+        guard t > 0 else { return from }
+        guard t < 1 else { return to }
+        return from + (to - from) * BarTravel.curve(0.42, 0, 0.58, 1, at: CGFloat(t))
+    }
+
+    func animation(reduceMotion: Bool) -> Animation {
+        reduceMotion ? Theme.Motion.crossfade : Theme.Motion.sideFade(duration: duration, delay: delay)
+    }
+}
+
 #if DEBUG
 // Debug builds only. Checks the mockup correction for piece 3 on every frame of the trip: the
 // bar's frame never intersects a line of text you can read, Chat's messages or Talk's words.
-// Text counts as readable from Theme.Motion's own fades: its opacity on that frame, from the
-// same delays, durations and ease in out curve, at or above readableOpacity. The counts show in
+// Text counts as readable from the fades HomeShell runs: each side's opacity on that frame,
+// from where it was when the switch came (so a switch mid flight is modelled too), its target,
+// delay, duration and the ease in out curve, at or above readableOpacity. The counts show in
 // the Talk probe.
 final class BarTravelRecorder {
     static let shared = BarTravelRecorder()
-    // Below this a line is a ghost, not something to read
-    static let readableOpacity: CGFloat = 0.15
-
     // Text frames, in the same coordinates as the bar layer
     var chatFrames: [CGRect] = []
     var talkFrames: [CGRect] = []
-    private var startedAt = Date.distantPast
-    private var toChat = true
+    private var chatFade = SideFade(from: 0, to: 0)
+    private var talkFade = SideFade(from: 1, to: 1)
     private(set) var samples = 0
     private(set) var overlaps = 0
+    // Switches that came while the last one was still moving
+    private(set) var midFlight = 0
 
-    func begin(toChat: Bool) {
-        startedAt = Date()
-        self.toChat = toChat
+    // The fades HomeShell chose for this switch
+    func begin(chat: SideFade, talk: SideFade, interrupted: Bool) {
+        chatFade = chat
+        talkFade = talk
+        if interrupted { midFlight += 1 }
     }
 
     func sample(_ rect: CGRect) {
-        let t = Date().timeIntervalSince(startedAt)
-        typealias M = Theme.Motion
-        let chat = toChat ? fade(t - M.chatRevealDelay, M.chatFadeDuration) : 1 - fade(t, M.chatFadeDuration)
-        let talk = toChat ? 1 - fade(t, M.talkFadeDuration) : fade(t - M.talkRevealDelay, M.talkFadeDuration)
+        let now = Date()
         samples += 1
-        let hitsChat = chat >= Self.readableOpacity && chatFrames.contains { $0.intersects(rect) }
-        let hitsTalk = talk >= Self.readableOpacity && talkFrames.contains { $0.intersects(rect) }
+        let chat = chatFade.value(at: now), talk = talkFade.value(at: now)
+        let readable = Theme.Motion.readableOpacity
+        let hitsChat = chat >= readable && chatFrames.contains { $0.intersects(rect) }
+        let hitsTalk = talk >= readable && talkFrames.contains { $0.intersects(rect) }
         if hitsChat || hitsTalk { overlaps += 1 }
-    }
-
-    // SwiftUI's ease in out, 0 to 1 over the duration
-    private func fade(_ time: Double, _ duration: Double) -> CGFloat {
-        BarTravel.curve(0.42, 0, 0.58, 1, at: CGFloat(time / duration))
     }
 }
 #endif

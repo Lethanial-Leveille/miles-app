@@ -152,8 +152,10 @@ final class TalkRulesUITests: XCTestCase {
         waitFor("voice", "playing")
         XCTAssertEqual(value("phase"), "speaking")
         tapTalk()
-        // The next probe refresh (a tenth of a second) already has the voice stopped
-        Thread.sleep(forTimeInterval: 0.2)
+        // The probe refreshes every tenth of a second, so this proves the voice stopped by the
+        // next refresh after the tap lands, not within one frame; the frame claim rests on the
+        // tap calling stop() directly (TalkRules: .stopVoice comes first)
+        Thread.sleep(forTimeInterval: 0.12)
         let values = read()
         XCTAssertEqual(values["voice"], "stopped", probe.label)
         XCTAssertEqual(values["phase"], "listening", probe.label)
@@ -262,6 +264,61 @@ final class TalkRulesUITests: XCTestCase {
         waitFor("voice", "playing")
         app.buttons["Chat"].tap()
         assertState("ready", mic: "closed", voice: "stopped")
+        app.buttons["Talk"].tap()
+        Thread.sleep(forTimeInterval: 1)
+
+        // From Speaking, to the background and back
+        speakAndSend("Leaving now")
+        waitFor("voice", "playing")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        app.activate()
+        assertState("ready", mic: "closed", voice: "stopped")
+        Thread.sleep(forTimeInterval: 1.5)
+
+        // From Listening, to Today and back
+        tapTalk()
+        waitFor("phase", "listening")
+        app.buttons["Today"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.buttons["Back"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        assertState("ready", mic: "closed", voice: "stopped")
+    }
+
+    // Leaving mid sentence never sends the half sentence: it waits in Chat's message box
+    func testT8LeavingMidSentenceSendsNothingAndKeepsTheWordsAsADraft() {
+        launch(speech: "Cancel my session with")
+        tapTalk()
+        XCTAssertTrue(app.staticTexts["Cancel my session with"].waitForExistence(timeout: 5))
+        app.buttons["Chat"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(value("sent"), "0", "the half sentence was sent")
+        let field = app.textFields["chat.field"].exists ? app.textFields["chat.field"] : app.textViews["chat.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, "Cancel my session with")
+    }
+
+    // T5: a long press takes back a voice turn still waiting behind a typed one
+    func testT5LongPressTakesBackAVoiceTurnQueuedBehindATypedOne() {
+        launch(speech: "Second thing", extra: ["-novaFixturesTurnDelay", "10"], screen: "chat")
+        let field = app.textFields["chat.field"].exists ? app.textFields["chat.field"] : app.textViews["chat.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Typed first")
+        app.buttons["Send"].tap()
+        waitFor("sent", "1")
+        app.buttons["Talk"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        speakAndSend("Second thing")
+        waitFor("phase", "thinking")
+        holdTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+        // The typed turn finishes; the voice turn never goes
+        Thread.sleep(forTimeInterval: 10)
+        XCTAssertEqual(value("sent"), "1", "the taken back voice turn was sent")
+        XCTAssertEqual(value("last"), "Typed first")
     }
 
     // MARK: T9
@@ -305,9 +362,26 @@ final class TalkRulesUITests: XCTestCase {
             app.buttons["Talk"].tap()
             Thread.sleep(forTimeInterval: 1.2)
         }
+        // Switched back mid flight, both ways
+        for _ in 0..<2 {
+            app.buttons["Chat"].tap()
+            Thread.sleep(forTimeInterval: 0.25)
+            app.buttons["Talk"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            app.buttons["Chat"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            app.buttons["Talk"].tap()
+            Thread.sleep(forTimeInterval: 0.25)
+            app.buttons["Chat"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            app.buttons["Talk"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+        }
         let values = read()
         let samples = Int(values["samples"] ?? "") ?? 0
         XCTAssertGreaterThan(samples, 20, "too few frames sampled: \(probe.label)")
+        // The quick switches really came mid flight, so the reversal path was exercised
+        XCTAssertGreaterThanOrEqual(Int(values["midflight"] ?? "") ?? 0, 2, probe.label)
         XCTAssertEqual(values["overlaps"], "0", probe.label)
     }
 }

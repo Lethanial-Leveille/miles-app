@@ -118,7 +118,10 @@ struct TalkHome: View {
     private var big: String {
         switch session.phase {
         case .ready:     return Greeting.line()
-        case .listening: return session.heard.isEmpty ? "Go ahead, \(Greeting.name)." : session.heard
+        case .listening:
+            if !session.heard.isEmpty { return session.heard }
+            // Until the mic is really open, no words are asked for
+            return session.micReady ? "Go ahead, \(Greeting.name)." : "One moment"
         case .thinking, .speaking:
             return session.said.isEmpty ? "One moment" : session.said
         }

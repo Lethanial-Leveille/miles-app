@@ -20,6 +20,13 @@ struct ChatView: View {
     // auto sends; the words stay in the field as a draft. Consumed by the next stop.
     @State private var stoppedByCover = false
     @FocusState private var typing: Bool
+    // Whether he is reading at the newest message. New messages and streamed words follow the
+    // bottom only then, so reading further up (or leaving Chat scrolled up for Talk) keeps its
+    // place.
+    @State private var atBottom = true
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -34,17 +41,24 @@ struct ChatView: View {
             // Return sends rather than closing the keyboard, so a tap on the conversation is the
             // quick way to put it away
             .onTapGesture { typing = false }
-            .onChange(of: service.messages.count) {
-                withAnimation(Theme.Motion.quick) { proxy.scrollTo(Self.bottom) }
+            .onScrollGeometryChange(for: ScrollSpot.self) { geometry in
+                ScrollSpot(atBottom: geometry.contentOffset.y + geometry.containerSize.height
+                               >= geometry.contentSize.height + geometry.contentInsets.bottom - Theme.Chat.followSlack,
+                           contentHeight: geometry.contentSize.height)
+            } action: { old, new in
+                // New content growing under him is not him scrolling away: only a move with the
+                // same content can take him off the bottom
+                if new.contentHeight != old.contentHeight {
+                    if new.atBottom { atBottom = true }
+                } else {
+                    atBottom = new.atBottom
+                }
             }
-            .onChange(of: service.isTyping) {
-                withAnimation(Theme.Motion.quick) { proxy.scrollTo(Self.bottom) }
-            }
+            .onChange(of: service.messages.count) { _, _ in follow(proxy, animated: true) }
+            .onChange(of: service.isTyping) { _, _ in follow(proxy, animated: true) }
             // A streaming reply grows in place without changing the count, so follow its text.
             // No animation: one per token would queue up and lag behind the words.
-            .onChange(of: service.messages.last?.text) {
-                proxy.scrollTo(Self.bottom)
-            }
+            .onChange(of: service.messages.last?.text) { _, _ in follow(proxy, animated: false) }
             // Content passes under the glass header and message bar and fades out before them
             .novaScrollEdgeFade()
             // The visible thread, so a bar whose message has scrolled away rests at its edge
@@ -67,15 +81,17 @@ struct ChatView: View {
             await service.checkConnection()
             await service.loadRecentConversation()
         }
-        // Leaving Chat for Talk puts the keyboard and the mic away; the draft stays
+        // Leaving Chat (for Talk, a pushed screen, or the background) puts the keyboard and the
+        // mic away, including a mic still starting; the draft stays
         .onChange(of: isVisible) { _, visible in
             guard !visible else { return }
             typing = false
-            if speech.isRecording {
-                stoppedByCover = true
-                speech.stopRecording()
-            }
+            if speech.isRecording { stoppedByCover = true }
+            if speech.isRecording || speech.isStarting { speech.stopRecording() }
         }
+        // Words Talk could not send for him arrive here, unsent
+        .onChange(of: service.pendingDraft) { _, _ in takeDraft() }
+        .onAppear { takeDraft() }
         // Keep inputText in sync with the live speech transcript
         .onChange(of: speech.transcript) { _, newValue in
             inputText = newValue
@@ -93,6 +109,11 @@ struct ChatView: View {
     }
 
     private static let bottom = "bottom"
+
+    private struct ScrollSpot: Equatable {
+        var atBottom: Bool
+        var contentHeight: CGFloat
+    }
 
     // MARK: Thread
 
@@ -139,7 +160,12 @@ struct ChatView: View {
                 NoticeLine(text: error)
             }
             if speech.permissionDenied {
-                NoticeLine(text: "Microphone or speech recognition is off for Nova. Turn it on in Settings.")
+                VStack(alignment: .leading, spacing: Theme.Space.buttonGap) {
+                    NoticeLine(text: "Microphone or speech recognition is off for Nova.")
+                    PillButton("Open Settings", kind: .secondary, fillsWidth: false) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
             }
 
             NovaGlassGroup {
@@ -214,6 +240,22 @@ struct ChatView: View {
     }
 
     // MARK: Actions
+
+    private func follow(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard atBottom else { return }
+        if animated && !reduceMotion {
+            withAnimation(Theme.Motion.quick) { proxy.scrollTo(Self.bottom) }
+        } else {
+            proxy.scrollTo(Self.bottom)
+        }
+    }
+
+    private func takeDraft() {
+        guard let words = service.pendingDraft else { return }
+        service.pendingDraft = nil
+        let current = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        inputText = current.isEmpty ? words : current + "\n" + words
+    }
 
     private func sendMessage() {
         // One turn at a time: a calendar change waits for the very next message to be its yes

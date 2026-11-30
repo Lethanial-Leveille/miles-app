@@ -8,7 +8,10 @@ import Foundation
 // A turn that reached the Pi always finishes there (there is no cancel route). Talk can stop
 // waiting for it (T3, T5, T8); it is then "abandoned": still on the Pi, its reply lands in Chat,
 // never spoken, and Talk says briefly when it finishes. The Pi takes one turn at a time, so words
-// he says while an abandoned turn is still running are held and sent the moment it finishes.
+// he says while an abandoned turn is still running are held, each utterance on its own, and sent
+// one turn at a time as the Pi finishes each. Words never go to the Pi unless he finished them (a
+// tap or the end of speech wait): leaving Talk or a mic failure puts them in Chat's message box,
+// unsent, and a turn whose outcome is unknown (the connection dropped) sends nothing after it.
 enum TalkRules {
 
     struct State: Equatable {
@@ -19,8 +22,8 @@ enum TalkRules {
         var turnOnPi = false
         // Talk is waiting for that turn's reply to speak it
         var awaiting = false
-        // Words he said while an abandoned turn was still running, sent when it finishes
-        var held = ""
+        // What he said while a turn was still on the Pi, each utterance its own turn, in order
+        var held: [String] = []
     }
 
     enum TurnResult: Equatable {
@@ -28,7 +31,10 @@ enum TalkRules {
         case reply(String, madeRequest: Bool)
         // Nova chose not to answer
         case quiet(madeRequest: Bool)
+        // The Pi reported an error
         case failed
+        // The connection dropped before the end: the Pi may have done it, or may still be
+        case unknown
     }
 
     enum Event: Equatable {
@@ -49,15 +55,21 @@ enum TalkRules {
         case voiceFailed
         // Chat, Today, Menu or a pushed screen covered Talk, or the app left the foreground (T8)
         case leave
+        // A turn waiting on the phone behind a typed one was taken back before it was sent
+        case turnDropped
     }
 
     enum Note: Equatable {
         case earlierFinished(madeRequest: Bool)
         case earlierFailed
+        case earlierUnknown
         case quiet
         case failed
+        case unknown
         case voiceFailed
         case micUnavailable
+        // The mic stopped mid sentence; the words are in Chat's box, not sent
+        case micStopped
     }
 
     enum Effect: Equatable {
@@ -71,6 +83,10 @@ enum TalkRules {
         // The long press haptic (T5)
         case softHaptic
         case note(Note)
+        // Words he did not finish, into Chat's message box, unsent
+        case draft(String)
+        // Take back a turn still waiting on the phone, if it has not gone to the Pi yet
+        case dropQueued
     }
 
     static func reduce(_ state: inout State, _ event: Event) -> [Effect] {
@@ -100,8 +116,8 @@ enum TalkRules {
             state.phase = .ready
             state.awaiting = false
             state.heard = ""
-            state.held = ""
-            return effects + [.softHaptic]
+            state.held = []
+            return effects + [.dropQueued, .softHaptic]
 
         case .heard(let words):
             guard state.phase == .listening else { return [] }
@@ -119,9 +135,12 @@ enum TalkRules {
 
         case .micFailed:
             guard state.phase == .listening else { return [] }
+            let words = trimmed(state.heard)
             state.phase = .ready
             state.heard = ""
-            return [.closeMic, .note(.micUnavailable)]
+            // Half a sentence is never sent; it waits in Chat's box
+            return words.isEmpty ? [.closeMic, .note(.micUnavailable)]
+                                 : [.closeMic, .draft(words), .note(.micStopped)]
 
         case .turnFinished(let result):
             guard state.turnOnPi else { return [] }
@@ -139,6 +158,9 @@ enum TalkRules {
                 case .failed:
                     state.phase = .ready
                     effects.append(.note(.failed))
+                case .unknown:
+                    state.phase = .ready
+                    effects.append(.note(.unknown))
                 }
             } else {
                 switch result {
@@ -146,17 +168,25 @@ enum TalkRules {
                     effects.append(.note(.earlierFinished(madeRequest: made)))
                 case .failed:
                     effects.append(.note(.earlierFailed))
+                case .unknown:
+                    effects.append(.note(.earlierUnknown))
                 }
             }
-            // Words held behind that turn go now. Talk waits for their reply only if it is still
-            // showing Thinking for them; if he has left, they finish on the Pi and land in Chat.
-            if !trimmed(state.held).isEmpty {
-                let words = trimmed(state.held)
-                state.held = ""
-                state.turnOnPi = true
-                state.awaiting = state.phase == .thinking
-                effects.append(.send(words))
+            guard !state.held.isEmpty else { return effects }
+            // After a turn whose outcome is unknown nothing is sent on top of it: what he said
+            // waits in Chat's box for him to send once he has looked
+            if result == .unknown {
+                effects.append(.draft(state.held.joined(separator: "\n")))
+                state.held = []
+                if state.phase == .thinking { state.phase = .ready }
+                return effects
             }
+            // The next held utterance goes now, as its own turn. Talk waits to speak a reply only
+            // for the last one, and only while it is still showing Thinking for it.
+            let next = state.held.removeFirst()
+            state.turnOnPi = true
+            state.awaiting = state.phase == .thinking && state.held.isEmpty
+            effects.append(.send(next))
             return effects
 
         case .voiceEnded:
@@ -176,13 +206,19 @@ enum TalkRules {
             if state.phase == .listening { effects.append(.closeMic) }
             if state.phase == .speaking { effects.append(.stopVoice) }
             if state.phase == .listening, !trimmed(state.heard).isEmpty {
-                // He had spoken and not yet sent: the words are kept as if he had tapped
-                effects += submit(&state, trimmed(state.heard), andWait: false)
+                // He had not finished: the words wait in Chat's box, never sent for him
+                effects.append(.draft(trimmed(state.heard)))
             }
+            // Held utterances he did finish still go, one at a time, but nobody waits to speak them
             state.phase = .ready
             state.awaiting = false
             state.heard = ""
             return effects
+
+        case .turnDropped:
+            state.turnOnPi = false
+            state.awaiting = false
+            return []
         }
     }
 
@@ -208,7 +244,7 @@ enum TalkRules {
     private static func submit(_ state: inout State, _ words: String, andWait wait: Bool) -> [Effect] {
         if wait { state.phase = .thinking }
         if state.turnOnPi {
-            state.held = state.held.isEmpty ? words : state.held + " " + words
+            state.held.append(words)
             return []
         }
         state.turnOnPi = true

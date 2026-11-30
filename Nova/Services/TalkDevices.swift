@@ -12,10 +12,10 @@ protocol TalkMic: AnyObject {
     var level: Float { get }
     var isOpen: Bool { get }
     // Opens the mic. onWords gets the words so far each time they change; onEnd is called once
-    // when the recording ends on its own (the end of speech wait or the recognizer finishing),
-    // never after close().
+    // when the recording ends on its own, never after close(): false when he finished (the end
+    // of speech wait or the recognizer's final result), true when the recognizer failed.
     func open(endOfSpeech: TimeInterval, names: [String],
-              onWords: @escaping (String) -> Void, onEnd: @escaping () -> Void) async -> TalkMicOpened
+              onWords: @escaping (String) -> Void, onEnd: @escaping (Bool) -> Void) async -> TalkMicOpened
     func close()
 }
 
@@ -23,9 +23,10 @@ protocol TalkVoice: AnyObject {
     // 0 to 1, read once per frame by the bar while speaking
     var level: Float { get }
     var isPlaying: Bool { get }
-    // Fetches and plays the reply. Returns when she finishes or stop() cuts her off; throws only
-    // when she never started.
-    func speak(_ text: String) async throws
+    // Fetches and plays the reply. onFirstAudio runs when the first bytes arrive and onStart
+    // when her first words reach the speaker; isPlaying is true from then. Returns when she
+    // finishes or stop() cuts her off; throws only when she never started.
+    func speak(_ text: String, onFirstAudio: @escaping () -> Void, onStart: @escaping () -> Void) async throws
     func stop()
 }
 
@@ -43,14 +44,14 @@ final class PhoneMic: TalkMic {
     var isOpen: Bool { speech.isRecording }
 
     func open(endOfSpeech: TimeInterval, names: [String],
-              onWords: @escaping (String) -> Void, onEnd: @escaping () -> Void) async -> TalkMicOpened {
+              onWords: @escaping (String) -> Void, onEnd: @escaping (Bool) -> Void) async -> TalkMicOpened {
         run += 1
         let mine = run
         words = speech.$transcript.dropFirst().sink { onWords($0) }
-        let opened = await speech.open(silence: endOfSpeech, names: names) { [weak self] in
+        let opened = await speech.open(silence: endOfSpeech, names: names) { [weak self] failed in
             guard let self, self.run == mine else { return }
             self.words = nil
-            onEnd()
+            onEnd(failed)
         }
         guard run == mine else { return opened == .open ? .open : .failed }
         switch opened {
@@ -75,12 +76,14 @@ final class PiVoice: TalkVoice {
 
     var level: Float { player.level }
 
-    func speak(_ text: String) async throws {
-        isPlaying = true
+    func speak(_ text: String, onFirstAudio: @escaping () -> Void, onStart: @escaping () -> Void) async throws {
         defer { isPlaying = false }
         let audio = try await APIService.speak(text: text)
         try Task.checkCancellation()
-        try await player.play(audio)
+        try await player.play(audio, onFirstAudio: onFirstAudio, onStart: { [weak self] in
+            self?.isPlaying = true
+            onStart()
+        })
     }
 
     func stop() {

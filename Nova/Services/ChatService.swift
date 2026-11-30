@@ -24,6 +24,16 @@ final class ChatService: ObservableObject {
     @Published private(set) var turnStartedAt: Date? = nil
     // Bumped once per reply, a clean trigger for the haptic that history loading will never fire
     @Published private(set) var replyCount = 0
+    // Words Talk could not send for him (he left mid sentence, or the mic stopped), waiting to
+    // go into Chat's message box unsent. ChatView takes them and clears this.
+    @Published var pendingDraft: String?
+
+    func offerDraft(_ words: String) {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        pendingDraft = [pendingDraft, words].compactMap { $0 }.joined(separator: "\n")
+    }
+
     // Whether the last finished turn also made an approval request, for Talk's note about a
     // turn it stopped waiting for
     private(set) var lastTurnMadeRequest = false

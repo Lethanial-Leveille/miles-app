@@ -10,6 +10,8 @@ struct TalkNote: Equatable {
     let isWarning: Bool
     // Offers the Settings button (mic or speech recognition switched off)
     let opensSettings: Bool
+    // Clears itself after Theme.Talk.noteDuration; the others stay until he does something
+    var isTransient = false
 }
 
 // Talk on the home screen: listen on a tap, send, hear Nova answer, and listen again by itself.
@@ -31,6 +33,9 @@ final class TalkSession: ObservableObject {
     // The reply she is speaking
     @Published private(set) var reply = ""
     @Published private(set) var note: TalkNote?
+    // Listening, and the mic is really open: until then Talk says it is starting, so no first
+    // words are spoken into a mic that is not yet hearing
+    @Published private(set) var micReady = false
 
     private var state = TalkRules.State()
     private let chat: ChatService
@@ -45,6 +50,10 @@ final class TalkSession: ObservableObject {
     // open owns the mic (leave it) or nobody does (close it)
     private var micWanted = false
     private var voiceRun = 0
+    // The voice turn waiting on the phone for a typed turn to finish, until it goes to the Pi.
+    // A long press takes it back then; once sent it finishes on the Pi like any other.
+    private var queued: Task<Void, Never>?
+    private var queuedLeftPhone = true
     private var idle: Task<Void, Never>?
     private var speaking: Task<Void, Never>?
     private var noteTimer: Task<Void, Never>?
@@ -116,7 +125,10 @@ final class TalkSession: ObservableObject {
         let effects = TalkRules.reduce(&state, event)
         if phase != state.phase { phase = state.phase }
         if heard != state.heard { heard = state.heard }
-        if state.phase == .listening, event == .tap || event == .voiceEnded, note?.opensSettings == false {
+        // Starting to listen again clears a warning he has now seen, never a timed note (the
+        // finished earlier request keeps its full time) and never the Settings note
+        if state.phase == .listening, event == .tap || event == .voiceEnded,
+           let shown = note, !shown.isTransient, !shown.opensSettings {
             clearNote()
         }
         for effect in effects { perform(effect) }
@@ -132,12 +144,15 @@ final class TalkSession: ObservableObject {
         case .tick:             UISelectionFeedbackGenerator().selectionChanged()
         case .softHaptic:       UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         case .note(let note):   show(note)
+        case .draft(let words): chat.offerDraft(words)
+        case .dropQueued:       dropQueued()
         }
     }
 
     private func openMic() {
         micRun += 1
         micWanted = true
+        micReady = false
         let run = micRun
         if note?.opensSettings == true { clearNote() }
         Task {
@@ -146,10 +161,13 @@ final class TalkSession: ObservableObject {
                                             guard let self, run == self.micRun else { return }
                                             self.handle(.heard(words))
                                         },
-                                        onEnd: { [weak self] in
+                                        onEnd: { [weak self] failed in
                                             guard let self, run == self.micRun else { return }
                                             self.idle?.cancel()
-                                            self.handle(.speechEnded)
+                                            self.micReady = false
+                                            // A recognizer failure is never taken as a finished
+                                            // sentence
+                                            self.handle(failed ? .micFailed : .speechEnded)
                                         })
             // Superseded while it was opening. If a newer open owns the mic it is left alone;
             // if Talk has closed the mic since, this recording is closed.
@@ -159,6 +177,7 @@ final class TalkSession: ObservableObject {
             }
             switch opened {
             case .open:
+                micReady = true
                 idle?.cancel()
                 idle = Task { [weak self, idleTimeout] in
                     try? await Task.sleep(for: .seconds(idleTimeout))
@@ -178,6 +197,7 @@ final class TalkSession: ObservableObject {
     private func closeMic() {
         micRun += 1
         micWanted = false
+        micReady = false
         idle?.cancel()
         idle = nil
         mic.close()
@@ -191,37 +211,66 @@ final class TalkSession: ObservableObject {
         timing?.mark(.speechEnd)
         timing?.mark(.transcriptFinal)
         let chat = self.chat
+        queuedLeftPhone = !chat.isResponding
         // Its own task: a turn that reached the Pi finishes whatever Talk does meanwhile
-        Task { [weak self] in
-            // The Pi takes one turn at a time; a typed turn still running goes first
+        queued = Task { [weak self] in
+            // The Pi takes one turn at a time; a typed turn still running goes first. Until it
+            // goes, a long press can take it back.
             while chat.isResponding {
                 try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
             }
+            if Task.isCancelled { return }
+            self?.queuedLeftPhone = true
             self?.timing?.mark(.chatSent)
             let answer = await chat.send(text: words, channel: .voice)
             self?.timing?.mark(.done)
             let made = chat.lastTurnMadeRequest
             let result: TalkRules.TurnResult
             switch answer {
-            case nil:                    result = .failed
+            // The stream dropped: the Pi may have done it, so it is not called a failure
+            case nil where chat.errorMessage == ChatService.droppedStreamMessage: result = .unknown
+            case nil:                          result = .failed
             case let text? where text.isEmpty: result = .quiet(madeRequest: made)
-            case let text?:              result = .reply(text, madeRequest: made)
+            case let text?:                    result = .reply(text, madeRequest: made)
             }
-            self?.logTurn()
+            // A reply she will speak logs when her voice starts; any other ending logs now,
+            // before a held turn starts its own timing
+            var spoken = false
+            if case .reply = result, self?.state.awaiting == true { spoken = true }
+            if !spoken { self?.logTurn() }
             self?.handle(.turnFinished(result))
         }
+    }
+
+    // A long press: a voice turn still waiting behind a typed one never leaves the phone
+    private func dropQueued() {
+        guard let queued, !queuedLeftPhone else { return }
+        queued.cancel()
+        self.queued = nil
+        queuedLeftPhone = true
+        logTurn()
+        handle(.turnDropped)
     }
 
     private func speak(_ text: String) {
         reply = text
         voiceRun += 1
         let run = voiceRun
+        timing?.mark(.speakSent)
         speaking = Task { [weak self, voice] in
             do {
-                try await voice.speak(text)
+                try await voice.speak(text,
+                                      onFirstAudio: { [weak self] in self?.timing?.mark(.firstAudio) },
+                                      onStart: { [weak self] in
+                                          self?.timing?.mark(.playbackStart)
+                                          // The turn's line is complete once her voice starts
+                                          self?.logTurn()
+                                      })
                 guard let self, run == self.voiceRun else { return }
                 self.handle(.voiceEnded)
             } catch {
+                self?.logTurn()
                 guard let self, run == self.voiceRun else { return }
                 self.handle(.voiceFailed)
             }
@@ -229,6 +278,7 @@ final class TalkSession: ObservableObject {
     }
 
     private func stopVoice() {
+        logTurn()
         voiceRun += 1
         speaking?.cancel()
         speaking = nil
@@ -246,6 +296,15 @@ final class TalkSession: ObservableObject {
         case .earlierFailed:
             post(TalkNote(text: "Earlier request did not finish. " + (chat.errorMessage ?? "The Pi reported an error."),
                           isWarning: true, opensSettings: false), transient: true)
+        case .earlierUnknown:
+            post(TalkNote(text: "Lost the connection during an earlier request. It may have gone through; check Chat before asking again.",
+                          isWarning: true, opensSettings: false), transient: false)
+        case .unknown:
+            post(TalkNote(text: "Lost the connection before Nova finished. It may have gone through; check Chat before asking again.",
+                          isWarning: true, opensSettings: false), transient: false)
+        case .micStopped:
+            post(TalkNote(text: "The mic stopped. What you said is in Chat, not sent.",
+                          isWarning: true, opensSettings: false), transient: false)
         case .quiet:
             post(TalkNote(text: "Nova stayed quiet.", isWarning: false, opensSettings: false), transient: true)
         case .failed:
@@ -262,6 +321,8 @@ final class TalkSession: ObservableObject {
     }
 
     private func post(_ new: TalkNote, transient: Bool) {
+        var new = new
+        new.isTransient = transient
         noteTimer?.cancel()
         note = new
         guard transient else { return }
