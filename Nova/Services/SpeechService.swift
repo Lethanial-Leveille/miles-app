@@ -56,6 +56,8 @@ final class SpeechService: ObservableObject {
         if isRecording { stopRecording() }
         permissionDenied = false
         starts += 1
+        // Overtakes any start still waiting
+        isStarting = false
         let mine = starts
         await beginRecording(silence: silence, names: names, start: mine)
         // Overtaken by a newer start or a stop while it waited: not this caller's recording
@@ -81,6 +83,8 @@ final class SpeechService: ObservableObject {
 
     // A start is waiting on the permission check or the audio session
     @Published private(set) var isStarting = false
+    // The last recording ended because the recognizer failed, not because he finished
+    private(set) var lastStopFailed = false
 
     func stopRecording() {
         stopRecording(failed: false)
@@ -88,6 +92,7 @@ final class SpeechService: ObservableObject {
 
     private func stopRecording(failed: Bool) {
         starts += 1
+        lastStopFailed = failed
         silenceTimer?.invalidate()
         silenceTimer = nil
         audioEngine.stop()

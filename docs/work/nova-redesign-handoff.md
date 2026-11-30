@@ -66,3 +66,37 @@ Not tonight; do it when he says.
 `Nova/Services/TalkSession.swift` on `main` holds real family names used as speech hints. Plan: move
 them into a local file that git ignores and load it at runtime, with the app working without it. He
 will decide whether `miles-app` goes private.
+
+## Piece 3: Talk and Chat (Nov 30), ready for his phone
+
+Branch `design/nova-d-p3` (worktree `nova-design-d-p3`), on `design/nova-d` after the rebase onto Nova
+main. Not merged.
+
+**Built.** Talk lives on the home screen (TalkView and Talk Mode are gone). The rules T1 to T9 are one
+pure function (`TalkRules`), carried out by `TalkSession` through a `TalkMic` and a `TalkVoice`. One
+light bar for the session (`BarLayer`) travels between Talk's slot and the mark beside Nova's newest
+message (`BarTravel`). Chat restyled to Chat2: raised bubbles, Nova's lines with their marks,
+timestamps, the glass message bar. The "Needs your tap" card is piece 4; its space is kept.
+
+**Proof.** 8 check executables pass (new: `TalkRulesChecks`, `BarTravelChecks`). 24 UI tests pass
+(14 Talk: every rule, unsent words, a queued turn taken back, the bar never over readable text on
+settled and mid flight switches, only the bar redraws for the level; 10 tap to edit). Debug and
+Release build with no new warnings; Release has no fixture or fake code. Screenshots and three
+recordings (switch both ways and mid flight, one Talk turn, Reduce Motion) in
+`docs/design/progress/piece3/`.
+
+**Reviews.** Two Claude rounds and one Codex adversarial review (run at 80 percent of the weekly
+Codex allowance, with his OK). Every blocker fixed; the decisions are in plan section 10.
+
+**Owed to the phone (cannot be done on the simulator).**
+- Instruments: the SwiftUI instrument and Animation Hitches do not run on the Simulator in this
+  Xcode. Record both on the phone through one Talk turn and a few switches.
+- The real mic and voice: the fakes drive every rule, but the first real tap (permission alert),
+  the time from tap to the mic hearing, end of speech after 1.2 s, cutting her off, and a call
+  interrupting all need a real run.
+- Back swipe on a pushed screen (still untested from piece 2).
+
+**Known limits.** The overlap check measures the bar's capsule, not its glow. The T4 test proves the
+voice stopped by the next tenth of a second, not within one frame (the code stops it first thing on
+the tap). The Talk speech hints still hold real family names (separate issue, below).
+

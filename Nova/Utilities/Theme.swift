@@ -427,7 +427,14 @@ enum Theme {
         // The bar changing from one state to the next (its colour and glow)
         static let barStateChange = Animation.easeInOut(duration: 0.4)
         // With Reduce Motion on, every change is a plain crossfade of this length
-        static let crossfade = Animation.easeInOut(duration: 0.3)
+        static let crossfadeDuration: Double = 0.3
+        static let crossfade = Animation.easeInOut(duration: crossfadeDuration)
+        // The bar's step with Reduce Motion: linear, so its two halves match the fades' halves
+        static let reducedBar = Animation.linear(duration: crossfadeDuration)
+        // Switching Talk and Chat with Reduce Motion: half the crossfade out, then half in
+        static func reducedStep(after: Bool) -> Animation {
+            .easeInOut(duration: crossfadeDuration / 2).delay(after ? crossfadeDuration / 2 : 0)
+        }
         // Pressed buttons
         static let press = quick
     }

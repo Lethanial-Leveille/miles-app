@@ -166,8 +166,10 @@ final class TalkSession: ObservableObject {
                                             self.idle?.cancel()
                                             self.micReady = false
                                             // A recognizer failure is never taken as a finished
-                                            // sentence
-                                            self.handle(failed ? .micFailed : .speechEnded)
+                                            // sentence; one before any words (no speech heard)
+                                            // is a plain end
+                                            let words = !self.state.heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            self.handle(failed && words ? .micFailed : .speechEnded)
                                         })
             // Superseded while it was opening. If a newer open owns the mic it is left alone;
             // if Talk has closed the mic since, this recording is closed.
@@ -237,7 +239,7 @@ final class TalkSession: ObservableObject {
             // A reply she will speak logs when her voice starts; any other ending logs now,
             // before a held turn starts its own timing
             var spoken = false
-            if case .reply = result, self?.state.awaiting == true { spoken = true }
+            if case .reply = result, self?.state.awaiting == true, self?.state.turnOnPi == true { spoken = true }
             if !spoken { self?.logTurn() }
             self?.handle(.turnFinished(result))
         }

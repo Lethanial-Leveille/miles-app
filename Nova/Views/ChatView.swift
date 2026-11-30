@@ -20,6 +20,8 @@ struct ChatView: View {
     // auto sends; the words stay in the field as a draft. Consumed by the next stop.
     @State private var stoppedByCover = false
     @FocusState private var typing: Bool
+    // What was in the box when dictation started, kept in front of the words he dictates
+    @State private var dictationPrefix = ""
     // Whether he is reading at the newest message. New messages and streamed words follow the
     // bottom only then, so reading further up (or leaving Chat scrolled up for Talk) keeps its
     // place.
@@ -44,11 +46,13 @@ struct ChatView: View {
             .onScrollGeometryChange(for: ScrollSpot.self) { geometry in
                 ScrollSpot(atBottom: geometry.contentOffset.y + geometry.containerSize.height
                                >= geometry.contentSize.height + geometry.contentInsets.bottom - Theme.Chat.followSlack,
-                           contentHeight: geometry.contentSize.height)
+                           contentHeight: geometry.contentSize.height,
+                           containerHeight: geometry.containerSize.height)
             } action: { old, new in
-                // New content growing under him is not him scrolling away: only a move with the
-                // same content can take him off the bottom
-                if new.contentHeight != old.contentHeight {
+                // New content growing under him, or the keyboard changing the view's height, is
+                // not him scrolling away: only a move with the same content and the same view can
+                // take him off the bottom
+                if new.contentHeight != old.contentHeight || new.containerHeight != old.containerHeight {
                     if new.atBottom { atBottom = true }
                 } else {
                     atBottom = new.atBottom
@@ -92,17 +96,26 @@ struct ChatView: View {
         // Words Talk could not send for him arrive here, unsent
         .onChange(of: service.pendingDraft) { _, _ in takeDraft() }
         .onAppear { takeDraft() }
-        // Keep inputText in sync with the live speech transcript
+        // Dictation adds to what is already in the box (a draft from Talk, or his own typing)
+        // rather than replacing it
         .onChange(of: speech.transcript) { _, newValue in
-            inputText = newValue
+            guard speech.isRecording else { return }
+            inputText = dictationPrefix.isEmpty ? newValue : dictationPrefix + " " + newValue
         }
-        // If auto send is on, send the moment recording stops
+        // If auto send is on, send the moment he finishes dictating: never after a cover, never
+        // after a recognizer failure, and never when he said nothing (the box may hold a draft
+        // he has not sent himself)
         .onChange(of: speech.isRecording) { _, nowRecording in
-            if !nowRecording && stoppedByCover {
+            if nowRecording {
+                dictationPrefix = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+                return
+            }
+            if stoppedByCover {
                 stoppedByCover = false
                 return
             }
-            if !nowRecording && autoSend && !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let said = !speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if autoSend && said && !speech.lastStopFailed {
                 sendMessage()
             }
         }
@@ -113,6 +126,7 @@ struct ChatView: View {
     private struct ScrollSpot: Equatable {
         var atBottom: Bool
         var contentHeight: CGFloat
+        var containerHeight: CGFloat
     }
 
     // MARK: Thread

@@ -221,7 +221,7 @@ struct HomeShell: View {
         let target: CGFloat = toChat ? 1 : 0
         let animation: Animation
         if reduceMotion {
-            animation = Theme.Motion.crossfade
+            animation = Theme.Motion.reducedBar
             trip = BarTrip()
         } else if interrupted {
             // From where the bar is now, for only the distance left (7.7): toward Chat on the

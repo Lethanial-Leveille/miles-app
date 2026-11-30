@@ -63,8 +63,9 @@ struct BarLayer: View, Animatable {
         ZStack(alignment: .topLeading) {
             if reduceMotion {
                 // No travel: the full bar and the marker crossfade in their own places
-                if let talkFrame { fullBar(in: talkFrame).opacity(Double(1 - progress)) }
-                if let markerFrame { marker(at: markerFrame).opacity(Double(progress)) }
+                // In two steps, the one leaving first, so the two never show at once
+                if let talkFrame { fullBar(in: talkFrame).opacity(Double(max(0, 1 - 2 * progress))) }
+                if let markerFrame { marker(at: markerFrame).opacity(Double(max(0, 2 * progress - 1))) }
             } else if progress <= 0.001, let talkFrame {
                 fullBar(in: talkFrame)
             } else if progress >= 0.999, let markerFrame {
@@ -130,8 +131,11 @@ struct SideFade: Equatable {
         return from + (to - from) * BarTravel.curve(0.42, 0, 0.58, 1, at: CGFloat(t))
     }
 
+    // With Reduce Motion the side leaving fades out first and the other then fades in, so the
+    // two never show at once
     func animation(reduceMotion: Bool) -> Animation {
-        reduceMotion ? Theme.Motion.crossfade : Theme.Motion.sideFade(duration: duration, delay: delay)
+        guard reduceMotion else { return Theme.Motion.sideFade(duration: duration, delay: delay) }
+        return Theme.Motion.reducedStep(after: to > from)
     }
 }
 
