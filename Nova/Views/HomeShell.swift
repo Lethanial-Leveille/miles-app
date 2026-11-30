@@ -142,7 +142,12 @@ struct HomeShell: View {
             UIApplication.shared.isIdleTimerDisabled = phase != .ready
         }
         .task { await push.tabAppeared() }
-        .onDisappear { push.tabGone() }
+        .onDisappear {
+            push.tabGone()
+            // Logout or a 401 takes Home away mid turn: the mic and the voice go with it
+            talk.leave()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         // nova://sessions. Checked on appear too, for a link that arrived before the login did.
         .onAppear { showListIfAsked() }
         .onChange(of: sessions.wantsList) { showListIfAsked() }
