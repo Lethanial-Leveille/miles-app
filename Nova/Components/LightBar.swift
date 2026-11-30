@@ -10,6 +10,8 @@ struct LightBar: View {
     let state: LightBarState
     // 0 to 1. Read every frame while listening or speaking, ignored otherwise.
     var level: () -> Float = { .zero }
+    // Stops the loop while nobody can see the bar, such as under a pushed screen
+    var isPaused: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,7 +36,7 @@ struct LightBar: View {
     private typealias Bar = Theme.Bar
 
     private var barBody: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops)) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops || isPaused)) { context in
             let look = look(at: context.date)
             ZStack(alignment: .top) {
                 // The light the bar throws behind itself
@@ -113,7 +115,7 @@ struct LightBar: View {
 
     private static let reflectionMax = Bar.reflectionHeights.max() ?? Bar.glowHeight
     // The bar sits centred in its halo
-    private static let barTop = (Bar.glowHeight - Bar.height) / 2
+    static let barTop = (Bar.glowHeight - Bar.height) / 2
     static let frameHeight = barTop + Bar.height + Bar.reflectionGap + reflectionMax
     // The bands drawn for the travelling light: the one crossing now and the one coming next
     private static let sweepTiles = [0, 1]

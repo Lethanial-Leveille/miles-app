@@ -1,48 +1,83 @@
 import Foundation
 import Combine
+import AVFoundation
+import UIKit
 
-// Talk Mode: listen, send, hear Nova answer in her own voice, then wait for a tap before
-// listening again, so a room going quiet after her answer is never taken as his next turn.
-// Every turn goes through the same ChatService as typing, so the conversation is in the chat
-// afterwards and a calendar question asked out loud can be answered by typing, or the reverse.
+// What Talk shows under the bar when something needs saying in words
+struct TalkNote: Equatable {
+    let text: String
+    // Said with the warning symbol, in primary text, never red
+    let isWarning: Bool
+    // Offers the Settings button (mic or speech recognition switched off)
+    let opensSettings: Bool
+}
+
+// Talk on the home screen: listen on a tap, send, hear Nova answer, and listen again by itself.
+// The rules themselves (T1 to T9) are TalkRules, a pure function; this class only carries out
+// what it says with the mic, the voice and the chat, and feeds what happens back in as events.
+//
+// Every turn goes through the same ChatService as typing, so the conversation is in Chat
+// afterwards, and a turn that reached the Pi always finishes there and lands in Chat even when
+// Talk stopped waiting for it.
 final class TalkSession: ObservableObject {
 
-    // Declared on its own (TalkPhase.swift) so pure logic that reads it can be checked alone
     typealias Phase = TalkPhase
 
-    @Published private(set) var phase: Phase = .starting
-    // What the microphone is hearing, live
+    @Published private(set) var phase: Phase = .ready
+    // His words while listening, live
     @Published private(set) var heard = ""
-    // The reply being spoken, so a word she said too fast can still be read
+    // The words of the turn being answered, shown as "You said"
     @Published private(set) var said = ""
-    // Why the last turn did not end in her voice
-    @Published private(set) var notice: String? = nil
+    // The reply she is speaking
+    @Published private(set) var reply = ""
+    @Published private(set) var note: TalkNote?
 
+    private var state = TalkRules.State()
     private let chat: ChatService
-    private let speech = SpeechService()
-    private let voice = VoicePlayer()
-    private var loop: Task<Void, Never>?
-    // Held while waiting for the tap that starts his next turn
-    private var tapped: CheckedContinuation<Void, Never>?
-    // Set by a tap that cuts Nova off: he tapped to talk, so the next turn starts at once
-    private var cutIn = false
-    // The turn being timed, logged as one line when it ends
+    private let mic: TalkMic
+    private let voice: TalkVoice
+    private let idleTimeout: TimeInterval
+
+    // Bumped each time the mic or the voice is stopped, so a late callback from one already
+    // stopped never moves Talk on
+    private var micRun = 0
+    private var voiceRun = 0
+    private var idle: Task<Void, Never>?
+    private var speaking: Task<Void, Never>?
+    private var noteTimer: Task<Void, Never>?
+    private var subscriptions = Set<AnyCancellable>()
     private var timing: TalkTiming?
     private var turns = 0
-    private var subscriptions = Set<AnyCancellable>()
 
-    // The pause that ends his turn. The chat mic waits 2 seconds, which out loud is a long
-    // silence before anything happens; a tap still sends at once.
-    private let silenceWait: TimeInterval = 1.2
     // Family names the recognizer otherwise hears as other words
     private let names = ["Lethanial", "Maj", "Majelin", "Caiah", "Micaiah", "Lahna", "Mylahna",
                          "Bree", "Mabryel", "Celo", "Marcelo", "Malique", "Azarieyah"]
 
     init(chat: ChatService) {
         self.chat = chat
-        speech.$transcript.assign(to: &$heard)
-        // The first delta makes Nova's bubble, so a Nova message at the end of the chat after
-        // the send is the first delta. Watching for it leaves ChatService untouched.
+        var mic: TalkMic = PhoneMic()
+        var voice: TalkVoice = PiVoice()
+        var idleTimeout = Theme.Talk.idleTimeout
+        #if DEBUG
+        if FakeTalk.isOn {
+            mic = FakeMic()
+            voice = FakeVoice()
+            idleTimeout = FakeTalk.idleTimeout ?? idleTimeout
+        }
+        #endif
+        self.mic = mic
+        self.voice = voice
+        self.idleTimeout = idleTimeout
+
+        // A call or another app taking the audio ends the turn, the same as leaving Talk
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .sink { [weak self] note in
+                let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+                self?.leave()
+            }
+            .store(in: &subscriptions)
+        // The first delta makes Nova's bubble, which is the time to first words
         chat.$messages
             .sink { [weak self] messages in
                 guard messages.last?.role == .nova, self?.timing?.has(.chatSent) == true else { return }
@@ -51,127 +86,188 @@ final class TalkSession: ObservableObject {
             .store(in: &subscriptions)
     }
 
-    // Loudness for the waveform: his voice while listening, hers while speaking
+    // Loudness for the bar: his voice while listening, hers while speaking
     var level: Float {
         switch phase {
-        case .listening: return speech.inputLevel
+        case .listening: return mic.level
         case .speaking:  return voice.level
         default:         return 0
         }
     }
 
-    func start() {
-        guard loop == nil else { return }
-        loop = Task { await run() }
+    // For the debug probe the UI tests read
+    var micIsOpen: Bool { mic.isOpen }
+    var voiceIsPlaying: Bool { voice.isPlaying }
+
+    // MARK: What he does
+
+    func tap() { handle(.tap) }
+    func longPress() { handle(.longPress) }
+    // Talk is no longer the visible, active screen (T8)
+    func leave() { handle(.leave) }
+
+    // MARK: The loop
+
+    private func handle(_ event: TalkRules.Event) {
+        let effects = TalkRules.reduce(&state, event)
+        if phase != state.phase { phase = state.phase }
+        if heard != state.heard { heard = state.heard }
+        if state.phase == .listening, event == .tap || event == .voiceEnded, note?.opensSettings == false {
+            clearNote()
+        }
+        for effect in effects { perform(effect) }
     }
 
-    func end() {
-        loop?.cancel()
-        loop = nil
-        speech.stopRecording()
-        voice.stop()
-        releaseTap()
-        phase = .stopped
-    }
-
-    // One tap does whatever moves the conversation along: start his turn, send what was said
-    // without waiting out the silence, or cut Nova off and listen
-    func tap() {
-        switch phase {
-        case .waiting:   releaseTap()
-        case .listening: speech.stopRecording()
-        case .speaking:
-            cutIn = true
-            voice.stop()
-        default:         break
+    private func perform(_ effect: TalkRules.Effect) {
+        switch effect {
+        case .openMic:          openMic()
+        case .closeMic:         closeMic()
+        case .send(let words):  send(words)
+        case .speak(let text):  speak(text)
+        case .stopVoice:        stopVoice()
+        case .tick:             UISelectionFeedbackGenerator().selectionChanged()
+        case .softHaptic:       UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        case .note(let note):   show(note)
         }
     }
 
-    private func nextTap() async {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { tapped = $0 }
-        } onCancel: {
-            Task { @MainActor in self.releaseTap() }
-        }
-    }
-
-    private func releaseTap() {
-        let waiting = tapped
-        tapped = nil
-        waiting?.resume()
-    }
-
-    private func run() async {
-        // Opening Talk Mode is the first tap
-        var ready = true
-        while !Task.isCancelled {
-            if !ready {
-                phase = .waiting
-                await nextTap()
-                guard !Task.isCancelled else { return }
-            }
-            ready = false
-
-            phase = .listening
-            guard let words = await speech.listen(silence: silenceWait, names: names) else {
-                notice = speech.permissionDenied
-                    ? "Microphone or speech recognition is off for Nova. Turn it on in Settings."
-                    : "The microphone would not start."
-                phase = .stopped
+    private func openMic() {
+        micRun += 1
+        let run = micRun
+        if note?.opensSettings == true { clearNote() }
+        Task {
+            let opened = await mic.open(endOfSpeech: Theme.Talk.endOfSpeech, names: names,
+                                        onWords: { [weak self] words in
+                                            guard let self, run == self.micRun else { return }
+                                            self.handle(.heard(words))
+                                        },
+                                        onEnd: { [weak self] in
+                                            guard let self, run == self.micRun else { return }
+                                            self.idle?.cancel()
+                                            self.handle(.speechEnded)
+                                        })
+            // Closed again while it was opening: let it go
+            guard run == micRun else {
+                if opened == .open { mic.close() }
                 return
             }
-            guard !Task.isCancelled else { return }
-
-            let heardAt = speech.lastHeardAt
-            let message = words.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Nothing heard waits for a tap like any other turn, which also keeps a recognizer
-            // that fails at once from spinning this loop
-            if message.isEmpty { continue }
-
-            turns += 1
-            timing = TalkTiming()
-            timing?.mark(.speechEnd, at: heardAt ?? .now)
-            timing?.mark(.transcriptFinal)
-            defer { logTurn() }
-
-            phase = .thinking
-            said = ""
-            notice = nil
-            // A turn that reached the Pi finishes there whatever happens here, so ending Talk
-            // Mode mid turn must not cut the reply off in the chat. A task of its own is not
-            // cancelled with this loop.
-            let chat = self.chat
-            timing?.mark(.chatSent)
-            let reply = await Task { await chat.send(text: message, channel: .voice) }.value
-            timing?.mark(.done)
-            guard !Task.isCancelled else { return }
-
-            guard let reply else {
-                notice = chat.errorMessage ?? "The turn failed on the Pi."
-                continue
+            switch opened {
+            case .open:
+                idle?.cancel()
+                idle = Task { [weak self, idleTimeout] in
+                    try? await Task.sleep(for: .seconds(idleTimeout))
+                    guard !Task.isCancelled, let self, run == self.micRun else { return }
+                    self.handle(.idleTimeout)
+                }
+            case .denied:
+                handle(.micFailed)
+                note = TalkNote(text: "Microphone or speech recognition is off for Nova.",
+                                isWarning: true, opensSettings: true)
+            case .failed:
+                handle(.micFailed)
             }
-            guard !reply.isEmpty else {
-                notice = "NOVA STAYED QUIET"
-                continue
-            }
-
-            said = reply
-            cutIn = false
-            do {
-                timing?.mark(.speakSent)
-                let audio = try await APIService.speak(text: reply)
-                guard !Task.isCancelled else { return }
-                phase = .speaking
-                // She starts on the first chunk, while the rest of the mp3 is still arriving
-                try await voice.play(audio,
-                                     onFirstAudio: { [weak self] in self?.timing?.mark(.firstAudio) },
-                                     onStart: { [weak self] in self?.timing?.mark(.playbackStart) })
-            } catch {
-                // The reply is already in the chat. Only her voice is missing.
-                notice = "Could not say it out loud. \(error.localizedDescription)"
-            }
-            ready = cutIn
         }
+    }
+
+    private func closeMic() {
+        micRun += 1
+        idle?.cancel()
+        idle = nil
+        mic.close()
+    }
+
+    private func send(_ words: String) {
+        said = words
+        reply = ""
+        turns += 1
+        timing = TalkTiming()
+        timing?.mark(.speechEnd)
+        timing?.mark(.transcriptFinal)
+        let chat = self.chat
+        // Its own task: a turn that reached the Pi finishes whatever Talk does meanwhile
+        Task { [weak self] in
+            // The Pi takes one turn at a time; a typed turn still running goes first
+            while chat.isResponding {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            self?.timing?.mark(.chatSent)
+            let answer = await chat.send(text: words, channel: .voice)
+            self?.timing?.mark(.done)
+            let made = chat.lastTurnMadeRequest
+            let result: TalkRules.TurnResult
+            switch answer {
+            case nil:                    result = .failed
+            case let text? where text.isEmpty: result = .quiet(madeRequest: made)
+            case let text?:              result = .reply(text, madeRequest: made)
+            }
+            self?.logTurn()
+            self?.handle(.turnFinished(result))
+        }
+    }
+
+    private func speak(_ text: String) {
+        reply = text
+        voiceRun += 1
+        let run = voiceRun
+        speaking = Task { [weak self, voice] in
+            do {
+                try await voice.speak(text)
+                guard let self, run == self.voiceRun else { return }
+                self.handle(.voiceEnded)
+            } catch {
+                guard let self, run == self.voiceRun else { return }
+                self.handle(.voiceFailed)
+            }
+        }
+    }
+
+    private func stopVoice() {
+        voiceRun += 1
+        speaking?.cancel()
+        speaking = nil
+        voice.stop()
+    }
+
+    // MARK: Notes
+
+    private func show(_ kind: TalkRules.Note) {
+        switch kind {
+        case .earlierFinished(let made):
+            let line = made ? " It also made a request that needs your tap." : ""
+            post(TalkNote(text: "Earlier request finished. The reply is in Chat." + line,
+                          isWarning: false, opensSettings: false), transient: true)
+        case .earlierFailed:
+            post(TalkNote(text: "Earlier request did not finish. " + (chat.errorMessage ?? "The Pi reported an error."),
+                          isWarning: true, opensSettings: false), transient: true)
+        case .quiet:
+            post(TalkNote(text: "Nova stayed quiet.", isWarning: false, opensSettings: false), transient: true)
+        case .failed:
+            post(TalkNote(text: chat.errorMessage ?? "The turn failed on the Pi.",
+                          isWarning: true, opensSettings: false), transient: false)
+        case .voiceFailed:
+            post(TalkNote(text: "Could not say it out loud. The reply is in Chat.",
+                          isWarning: true, opensSettings: false), transient: false)
+        case .micUnavailable:
+            // The denied case writes its own note with the Settings button
+            post(TalkNote(text: "The microphone would not start.", isWarning: true, opensSettings: false),
+                 transient: false)
+        }
+    }
+
+    private func post(_ new: TalkNote, transient: Bool) {
+        noteTimer?.cancel()
+        note = new
+        guard transient else { return }
+        noteTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Theme.Talk.noteDuration))
+            guard !Task.isCancelled, self?.note == new else { return }
+            self?.note = nil
+        }
+    }
+
+    private func clearNote() {
+        noteTimer?.cancel()
+        note = nil
     }
 
     private func logTurn() {

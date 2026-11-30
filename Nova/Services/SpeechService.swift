@@ -17,6 +17,8 @@ final class SpeechService: ObservableObject {
     private var silenceWait: TimeInterval = 2.0
     // Held by listen() until the recording ends, whatever ended it
     private var finished: CheckedContinuation<String, Never>?
+    // Called once when the current recording stops, for open(silence:names:onEnd:)
+    private var onStop: (() -> Void)?
 
     // How loud the microphone is right now, 0 to 1. Not published: it changes dozens of times a
     // second, and the Talk Mode waveform reads it once per frame instead.
@@ -37,6 +39,20 @@ final class SpeechService: ObservableObject {
         } onCancel: {
             Task { @MainActor in self.stopRecording() }
         }
+    }
+
+    enum Opened { case open, denied, failed }
+
+    // Talk's way in: starts recording and says at once whether the mic opened, then calls
+    // onEnd once when the recording stops for any reason (the end of speech wait, the
+    // recognizer finishing, or stopRecording). Words arrive through transcript.
+    func open(silence: TimeInterval, names: [String], onEnd: @escaping () -> Void) async -> Opened {
+        if isRecording { stopRecording() }
+        permissionDenied = false
+        await beginRecording(silence: silence, names: names)
+        guard isRecording else { return permissionDenied ? .denied : .failed }
+        onStop = onEnd
+        return .open
     }
 
     func toggleRecording() async {
@@ -62,6 +78,9 @@ final class SpeechService: ObservableObject {
         let waiting = finished
         finished = nil
         waiting?.resume(returning: transcript)
+        let ended = onStop
+        onStop = nil
+        ended?()
     }
 
     // MARK: Private

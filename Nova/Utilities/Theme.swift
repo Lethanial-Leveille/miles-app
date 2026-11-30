@@ -232,6 +232,8 @@ enum Theme {
         static let height: CGFloat         = 10
         static let markerWidth: CGFloat    = 18
         static let markerHeight: CGFloat   = 4
+        // The glow the bar carries as it leaves Talk, easing to the marker's on arrival
+        static let travelGlowRadius: CGFloat = 14
         // The soft light the bar throws behind itself
         static let glowWidth: CGFloat      = 280
         static let glowHeight: CGFloat     = 70
@@ -296,6 +298,55 @@ enum Theme {
         static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
     }
 
+    // MARK: Chat
+
+    // The thread's layout (Chat2)
+    enum Chat {
+        // The thread's sides, as in the mockup
+        static let sideInset: CGFloat = 20
+        static let rowSpacing: CGFloat = 18
+        static let bubbleMaxWidth: CGFloat = 270
+        static let bubblePaddingH: CGFloat = 16
+        static let bubblePaddingV: CGFloat = 12
+        // The mark column: the mark, then this gap, then the text
+        static let markerGap: CGFloat = 12
+        // Puts the mark level with the middle of the first line of body text
+        static let markerTop: CGFloat = 10
+        // Where every line of message text starts, right of the mark column. The bar travels
+        // down the column left of it.
+        static let textLeading: CGFloat = sideInset + Bar.markerWidth + markerGap
+        // A pause this long between messages starts a new group under its own timestamp
+        static let groupGap: TimeInterval = 30 * 60
+        // A reply slower than this shows how long it has been
+        static let clockDelay: TimeInterval = 3
+        // Send with nothing to send
+        static let sendDisabledOpacity: Double = 0.35
+    }
+
+    // MARK: Talk
+
+    // The timings of a spoken turn, and the one place to tune them
+    enum Talk {
+        // No words at all for this long after listening starts returns Talk to Ready (T6)
+        static let idleTimeout: Double = 8
+        // A pause this long after his last words ends his turn
+        static let endOfSpeech: Double = 1.2
+        // How long the note about an earlier request stays up
+        static let noteDuration: Double = 4
+        // How long a press counts as the long press that stops everything (T5)
+        static let longPress: Double = 0.5
+        // Space between the bar and the words below it
+        static let barToText: CGFloat = 44
+        // The band at the bottom of Talk kept for the pinned approval card (piece 4)
+        static let pinnedReserve: CGFloat = 0
+        // Talk's words keep the mockup's 28 point sides
+        static let sideInset: CGFloat = 28
+        static let hintBottom: CGFloat = 16
+        // The Talk line and the line under it never run longer than this
+        static let bigLines = 4
+        static let smallLines = 4
+    }
+
     // MARK: Motion
 
     // Every animation in the app comes from here. A view never writes its own duration or spring.
@@ -308,6 +359,12 @@ enum Theme {
         // The bar travelling between Talk and the newest Nova message
         static let barTravelDuration: Double = 0.65
         static let bar = Animation.timingCurve(0.3, 0.8, 0.3, 1, duration: barTravelDuration)
+        // Chat to Talk is the exact reverse in time: the same curve played backwards, ending
+        // where the forward run's last fade ends, so the bar leaves the marker slot only once
+        // Chat has faded out
+        static let barReturnDelay: Double = chatRevealDelay + chatFadeDuration - barTravelDuration
+        static let barReturn = Animation.timingCurve(0.7, 0, 0.7, 0.2, duration: barTravelDuration)
+            .delay(barReturnDelay)
 
         // Talk and Chat crossfade. The incoming side waits, so the bar leads.
         static let chatRevealDelay: Double = 0.35
@@ -317,6 +374,11 @@ enum Theme {
         static let chatReveal = Animation.easeInOut(duration: chatFadeDuration).delay(chatRevealDelay)
         static let talkReveal = Animation.easeInOut(duration: talkFadeDuration).delay(talkRevealDelay)
         static let contentHide = Animation.easeInOut(duration: talkFadeDuration)
+        // How long after a switch everything has arrived; a switch sooner reverses mid flight
+        static let switchSettles: Double = chatRevealDelay + chatFadeDuration
+        // Each side leaves on the mirror of its own arrival
+        static let talkHide = Animation.easeInOut(duration: talkFadeDuration)
+        static let chatHide = Animation.easeInOut(duration: chatFadeDuration)
         // The switch pill sliding under Talk or Chat
         static let switchPillDuration: Double = 0.45
         static let switchPill = Animation.timingCurve(0.3, 0.8, 0.3, 1, duration: switchPillDuration)

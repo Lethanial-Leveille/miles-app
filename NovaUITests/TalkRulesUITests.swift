@@ -1,0 +1,296 @@
+import XCTest
+
+// One test per Talk interaction rule (T1 to T9, docs/work/nova-redesign-plan.md section 4), plus
+// the bar travel check. Runs on the debug build's fixtures with the fake mic and fake voice
+// (-novaFixtures -novaFakeTalk): no microphone, no account, no server, made up words only.
+// The tiny probe (-novaTalkProbe) reports Talk's phase, the mic, the voice and the chat turns the
+// fixtures received.
+final class TalkRulesUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(speech: String? = nil, extra: [String] = [], screen: String = "talk") {
+        app = XCUIApplication()
+        var args = ["-novaFixtures", "-novaFakeTalk", "-novaTalkProbe", "-novaStartScreen", screen]
+        if let speech { args += ["-novaFakeSpeech", speech] }
+        app.launchArguments = args + extra
+        app.launch()
+        XCTAssertTrue(probe.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    // MARK: The probe
+
+    private var probe: XCUIElement { app.staticTexts["talk.probe"] }
+
+    private func read() -> [String: String] {
+        let line = probe.label
+        var values: [String: String] = [:]
+        // last= runs to the end and may hold spaces
+        let parts = line.components(separatedBy: " last=")
+        values["last"] = parts.count > 1 ? parts[1] : ""
+        for pair in parts[0].split(separator: " ") {
+            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            if kv.count == 2 { values[kv[0]] = kv[1] }
+        }
+        return values
+    }
+
+    private func value(_ key: String) -> String { read()[key] ?? "" }
+
+    @discardableResult
+    private func waitFor(_ key: String, _ expected: String, timeout: TimeInterval = 8,
+                         file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if value(key) == expected { return true }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("\(key) never became \(expected): \(probe.label)", file: file, line: line)
+        return false
+    }
+
+    private func assertState(_ phase: String, mic: String, voice: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        waitFor("phase", phase, timeout: 3, file: file, line: line)
+        let values = read()
+        XCTAssertEqual(values["mic"], mic, probe.label, file: file, line: line)
+        XCTAssertEqual(values["voice"], voice, probe.label, file: file, line: line)
+    }
+
+    // MARK: Touch
+
+    // A point in the Talk area, as a fraction of the window height (the header ends near 0.18)
+    private func point(_ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+    }
+
+    private func tapTalk(_ y: CGFloat = 0.55) { point(y).tap() }
+    private func holdTalk() { point(0.55).press(forDuration: 1.0) }
+
+    // Tap, wait for the fake words, tap to send: Thinking, then Speaking once the reply is in
+    private func speakAndSend(_ words: String) {
+        tapTalk()
+        waitFor("phase", "listening")
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 5), "the words never arrived")
+        tapTalk()
+    }
+
+    // MARK: T1
+
+    func testT1ReadyWaitsForATapThenListens() {
+        launch(speech: "Hello there")
+        assertState("ready", mic: "closed", voice: "stopped")
+        // Ten seconds untouched: still Ready, mic never opened
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            XCTAssertEqual(value("phase"), "ready", probe.label)
+            XCTAssertEqual(value("mic"), "closed", probe.label)
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        tapTalk()
+        assertState("listening", mic: "open", voice: "stopped")
+    }
+
+    // MARK: T2
+
+    func testT2TapSendsExactlyTheWordsHeard() {
+        launch(speech: "What is on my list today", extra: ["-novaFixturesTurnDelay", "2"])
+        speakAndSend("What is on my list today")
+        assertState("thinking", mic: "closed", voice: "stopped")
+        XCTAssertEqual(value("sent"), "1")
+        XCTAssertEqual(value("last"), "What is on my list today")
+    }
+
+    func testT2TapWithNothingHeardGoesBackToReady() {
+        launch()
+        tapTalk()
+        assertState("listening", mic: "open", voice: "stopped")
+        tapTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(value("sent"), "0", "a chat request was made with nothing heard")
+    }
+
+    // MARK: T3
+
+    func testT3TapWhileThinkingListensAgainAndTheEarlierReplyLandsInChat() {
+        launch(speech: "First question", extra: ["-novaFixturesTurnDelay", "3"])
+        speakAndSend("First question")
+        waitFor("phase", "thinking")
+        tapTalk()
+        assertState("listening", mic: "open", voice: "stopped")
+
+        // The earlier turn finishes on the Pi: a note says so, and it is never spoken
+        let note = app.staticTexts["talk.note"]
+        let end = Date().addingTimeInterval(6)
+        while !note.exists && Date() < end {
+            XCTAssertEqual(value("voice"), "stopped", "the earlier reply was spoken")
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertTrue(note.exists, "no note when the earlier request finished")
+        XCTAssertTrue(note.label.hasPrefix("Earlier request finished"), note.label)
+        XCTAssertEqual(value("voice"), "stopped")
+
+        // The word cancel appears nowhere
+        let cancel = NSPredicate(format: "label CONTAINS[c] 'cancel'")
+        XCTAssertEqual(app.descendants(matching: .any).matching(cancel).count, 0)
+
+        // Its reply is in Chat
+        app.buttons["Chat"].tap()
+        let reply = NSPredicate(format: "label BEGINSWITH 'You asked: First question'")
+        XCTAssertTrue(app.staticTexts.matching(reply).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    // MARK: T4
+
+    func testT4TapWhileSpeakingCutsTheVoiceAndListens() {
+        launch(speech: "Tell me a story", extra: ["-novaFakeVoiceSeconds", "20"])
+        speakAndSend("Tell me a story")
+        waitFor("voice", "playing")
+        XCTAssertEqual(value("phase"), "speaking")
+        tapTalk()
+        // The next probe refresh (a tenth of a second) already has the voice stopped
+        Thread.sleep(forTimeInterval: 0.2)
+        let values = read()
+        XCTAssertEqual(values["voice"], "stopped", probe.label)
+        XCTAssertEqual(values["phase"], "listening", probe.label)
+        XCTAssertEqual(values["mic"], "open", probe.label)
+    }
+
+    // MARK: T5
+
+    func testT5LongPressFromEveryStateGivesReady() {
+        // Ready
+        launch(speech: "Hold on", extra: ["-novaFixturesTurnDelay", "6", "-novaFakeSpeechTurns", "5"])
+        holdTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+        // Listening
+        tapTalk()
+        waitFor("phase", "listening")
+        holdTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+        // Thinking
+        speakAndSend("Hold on")
+        waitFor("phase", "thinking")
+        holdTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.terminate()
+
+        // Speaking
+        launch(speech: "Hold on", extra: ["-novaFakeVoiceSeconds", "20"])
+        speakAndSend("Hold on")
+        waitFor("voice", "playing")
+        holdTalk()
+        assertState("ready", mic: "closed", voice: "stopped")
+    }
+
+    // MARK: T6
+
+    func testT6ListensAfterSheSpeaksThenRestsAfterTheTimeout() {
+        launch(speech: "Quick one", extra: ["-novaFakeVoiceSeconds", "2", "-novaTalkIdleTimeout", "2"])
+        speakAndSend("Quick one")
+        waitFor("voice", "playing")
+        // Her voice ends: listening starts by itself
+        waitFor("phase", "listening", timeout: 6)
+        XCTAssertEqual(value("mic"), "open")
+        // Silent mic: Ready after the (shortened) timeout
+        waitFor("phase", "ready", timeout: 5)
+        XCTAssertEqual(value("mic"), "closed")
+    }
+
+    // MARK: T7
+
+    func testT7MicStaysClosedTheWholeTimeSheSpeaks() {
+        launch(speech: "Talk to me", extra: ["-novaFakeVoiceSeconds", "3"])
+        speakAndSend("Talk to me")
+        waitFor("voice", "playing")
+        var checks = 0
+        while value("phase") == "speaking" {
+            XCTAssertEqual(value("mic"), "closed", probe.label)
+            checks += 1
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertGreaterThan(checks, 10, "speaking was too short to check")
+    }
+
+    // MARK: T8
+
+    func testT8LeavingTalkReturnsToReadyWithTheMicReleased() {
+        launch(speech: "Leaving now", extra: ["-novaFakeVoiceSeconds", "20", "-novaFakeSpeechTurns", "0"])
+        // From Listening, to Chat and back
+        tapTalk()
+        waitFor("phase", "listening")
+        app.buttons["Chat"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.buttons["Talk"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        assertState("ready", mic: "closed", voice: "stopped")
+
+        // From Listening, to Menu and back
+        tapTalk()
+        waitFor("phase", "listening")
+        app.buttons["Menu"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.buttons["Back"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        assertState("ready", mic: "closed", voice: "stopped")
+
+        // From Listening, to the background and back
+        tapTalk()
+        waitFor("phase", "listening")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        app.activate()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.terminate()
+
+        // From Speaking, to Today and back
+        launch(speech: "Leaving now", extra: ["-novaFakeVoiceSeconds", "20", "-novaFakeSpeechTurns", "5"])
+        speakAndSend("Leaving now")
+        waitFor("voice", "playing")
+        app.buttons["Today"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+        app.buttons["Back"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        assertState("ready", mic: "closed", voice: "stopped")
+
+        // From Speaking, to Chat and back
+        speakAndSend("Leaving now")
+        waitFor("voice", "playing")
+        app.buttons["Chat"].tap()
+        assertState("ready", mic: "closed", voice: "stopped")
+    }
+
+    // MARK: T9
+
+    func testT9TheWholeTalkAreaIsTheTarget() {
+        launch()
+        tapTalk(0.24)
+        assertState("listening", mic: "open", voice: "stopped")
+        tapTalk(0.55)
+        assertState("ready", mic: "closed", voice: "stopped")
+        tapTalk(0.92)
+        assertState("listening", mic: "open", voice: "stopped")
+    }
+
+    // MARK: The bar's trip
+
+    // Mockup correction (piece 3): on every frame of both trips while Chat's text is readable,
+    // the bar's frame never intersects a line of message text
+    func testBarNeverCrossesReadableMessageText() {
+        launch()
+        for _ in 0..<3 {
+            app.buttons["Chat"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            app.buttons["Talk"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+        }
+        let values = read()
+        let samples = Int(values["samples"] ?? "") ?? 0
+        XCTAssertGreaterThan(samples, 20, "too few frames sampled: \(probe.label)")
+        XCTAssertEqual(values["overlaps"], "0", probe.label)
+    }
+}

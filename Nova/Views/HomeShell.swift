@@ -16,8 +16,12 @@ enum ShellRoute: Hashable {
 // its handshake (tabAppeared and tabGone), so a tapped push or nova:// link waits until this view
 // is on screen. nova://sessions opens Menu, then Sessions.
 //
-// It owns the ChatService (Talk Mode uses the same one) and the in memory stores Menu and Today
-// read. They live as long as this view does, and it is gone on logout or a 401, so every cache
+// It owns the ChatService, the TalkSession that talks into it, and the in memory stores Menu and
+// Today read. It also owns the one light bar (BarLayer), drawn over both sides: Talk and Chat only
+// publish where it goes, and switching moves it between them (continuity rule a). Talk is told
+// to leave (rule T8) whenever it stops being the visible, active screen.
+//
+// The stores They live as long as this view does, and it is gone on logout or a 401, so every cache
 // is dropped then.
 struct HomeShell: View {
     enum Mode: Hashable { case talk, chat }
@@ -29,16 +33,26 @@ struct HomeShell: View {
     @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var sessions = SessionRouter.shared
 
-    @StateObject private var chat = ChatService()
+    @StateObject private var chat: ChatService
+    @StateObject private var talk: TalkSession
     @StateObject private var tasks = TasksTabState()
     @StateObject private var schedule = ScheduleStore()
     @StateObject private var menu = MenuStore()
 
     @State private var mode: Mode
     @State private var path: [ShellRoute]
-    @State private var talking = false
+    // Where the bar is on its trip: 0 in Talk, 1 beside Nova's newest message in Chat
+    @State private var barProgress: CGFloat
+    // A switch made while the last one was still moving reverses from where things are, with
+    // no wait
+    @State private var interrupted = false
+    @State private var lastSwitch = Date.distantPast
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    // The coordinate space the bar layer and the debug text frames share
+    static let space = "home"
 
     init() {
         var mode: Mode = AppStorage(wrappedValue: true, Self.talkOpensFirstKey).wrappedValue ? .talk : .chat
@@ -50,6 +64,11 @@ struct HomeShell: View {
         #endif
         _mode = State(initialValue: mode)
         _path = State(initialValue: path)
+        _barProgress = State(initialValue: mode == .chat ? 1 : 0)
+        // Made once: StateObject keeps the first of each, and Talk must talk into that chat
+        let chat = ChatService()
+        _chat = StateObject(wrappedValue: chat)
+        _talk = StateObject(wrappedValue: TalkSession(chat: chat))
     }
 
     var body: some View {
@@ -57,18 +76,31 @@ struct HomeShell: View {
             ZStack {
                 Theme.background.ignoresSafeArea()
 
-                TalkHome(isVisible: mode == .talk && !covered, isBusy: chat.isResponding) { talking = true }
+                TalkHome(session: talk, chat: chat)
                     .opacity(mode == .talk ? 1 : 0)
-                    .animation(fade(reveals: mode == .talk, delayed: Theme.Motion.talkReveal), value: mode)
+                    .animation(fade(reveals: mode == .talk, delayed: Theme.Motion.talkReveal,
+                                    hide: Theme.Motion.talkHide), value: mode)
                     .allowsHitTesting(mode == .talk)
                     .accessibilityHidden(mode != .talk)
 
                 ChatView(service: chat, isVisible: mode == .chat && !covered)
                     .opacity(mode == .chat ? 1 : 0)
-                    .animation(fade(reveals: mode == .chat, delayed: Theme.Motion.chatReveal), value: mode)
+                    .animation(fade(reveals: mode == .chat, delayed: Theme.Motion.chatReveal,
+                                    hide: Theme.Motion.chatHide), value: mode)
                     .allowsHitTesting(mode == .chat)
                     .accessibilityHidden(mode != .chat)
             }
+            .coordinateSpace(name: Self.space)
+            .overlayPreferenceValue(BarSlotKey.self) { slots in
+                GeometryReader { proxy in
+                    barLayer(slots: slots, proxy: proxy)
+                }
+            }
+            #if DEBUG
+            .onPreferenceChange(MessageTextFramesKey.self) { frames in
+                BarTravelRecorder.shared.textFrames = frames
+            }
+            #endif
             .novaHeaderBar { header }
             .toolbar(.hidden, for: .navigationBar)
             .background(NavigationSwipeBackHook())
@@ -83,6 +115,10 @@ struct HomeShell: View {
         .environmentObject(schedule)
         .environmentObject(menu)
         .tint(Theme.accent)
+        #if DEBUG
+        // Outside the stack, so the UI tests can read it with a screen pushed over Home
+        .overlay(alignment: .bottomLeading) { FakeTalkProbe(session: talk) }
+        #endif
         // A tap on a MILES push, or nova://session/<id>, lands here: the request, the problem in
         // full, or the session. One sheet, held by PushRouter until this view is on screen.
         .sheet(item: push.presentedBinding) { shown in
@@ -96,9 +132,13 @@ struct HomeShell: View {
                 SessionView(sessionID: id)
             }
         }
-        // Talk Mode, as the waveform button in Chat used to open it
-        .fullScreenCover(isPresented: $talking) {
-            TalkView(chat: chat)
+        // Talk listens only while it is the visible, active screen (T8)
+        .onChange(of: talkIsLive) { _, live in
+            if !live { talk.leave() }
+        }
+        // Nobody touches the screen in a spoken conversation, so it must not lock mid answer
+        .onChange(of: talk.phase) { _, phase in
+            UIApplication.shared.isIdleTimerDisabled = phase != .ready
         }
         .task { await push.tabAppeared() }
         .onDisappear { push.tabGone() }
@@ -118,23 +158,79 @@ struct HomeShell: View {
             HStack(spacing: Theme.Space.gap) {
                 RoundIconButton(.today, accessibilityLabel: "Today", style: .glass) { show(.today) }
                 Spacer(minLength: 0)
-                GlassSwitch([Mode.talk, .chat], selection: $mode) { $0 == .talk ? "Talk" : "Chat" }
+                GlassSwitch([Mode.talk, .chat], selection: switchBinding) { $0 == .talk ? "Talk" : "Chat" }
                 Spacer(minLength: 0)
                 RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass) { show(.menu) }
             }
         }
     }
 
-    // The side coming in waits a beat so the other can leave first; Reduce Motion is a plain
-    // crossfade with no wait. Every change is state driven, so a second tap mid fade retargets.
-    private func fade(reveals: Bool, delayed: Animation) -> Animation {
+    // The side coming in waits a beat so the other can leave first, and each side leaves on the
+    // mirror of its arrival, so Chat to Talk is Talk to Chat played backwards. Reduce Motion is a
+    // plain crossfade with no wait. A switch mid flight reverses at once from where things are.
+    private func fade(reveals: Bool, delayed: Animation, hide: Animation) -> Animation {
         if reduceMotion { return Theme.Motion.crossfade }
-        return reveals ? delayed : Theme.Motion.contentHide
+        if interrupted { return hide }
+        return reveals ? delayed : hide
     }
 
-    // Menu, Today, a pushed screen or Talk Mode is over the home screen. Chat's mic and keyboard
-    // are put away then, the draft stays, and Talk's bar stops its loop.
-    private var covered: Bool { !path.isEmpty || talking }
+    // The switch sets the mode through here, so the bar's trip and the fades start in the same
+    // update
+    private var switchBinding: Binding<Mode> {
+        Binding(get: { mode }, set: { switchTo($0) })
+    }
+
+    private func switchTo(_ new: Mode) {
+        guard new != mode else { return }
+        let now = Date()
+        interrupted = now.timeIntervalSince(lastSwitch) < Theme.Motion.switchSettles
+        lastSwitch = now
+        mode = new
+        let toChat = new == .chat
+        #if DEBUG
+        BarTravelRecorder.shared.begin(toChat: toChat)
+        #endif
+        let animation: Animation
+        if reduceMotion {
+            animation = Theme.Motion.crossfade
+        } else if interrupted || toChat {
+            animation = Theme.Motion.bar
+        } else {
+            animation = Theme.Motion.barReturn
+        }
+        withAnimation(animation) { barProgress = toChat ? 1 : 0 }
+    }
+
+    // Menu, Today or a pushed screen is over the home screen. Chat's mic and keyboard are put
+    // away then, the draft stays, and the bar stops its loop.
+    private var covered: Bool { !path.isEmpty }
+
+    // Talk may hold the mic only while it shows, nothing covers it and the app is active
+    private var talkIsLive: Bool { mode == .talk && !covered && scenePhase == .active }
+
+    // MARK: The bar
+
+    private func barLayer(slots: [BarSlot: Anchor<CGRect>], proxy: GeometryProxy) -> some View {
+        let talkFrame = slots[.talk].map { proxy[$0] }
+        var markerFrame = slots[.marker].map { proxy[$0] }
+        // A marker scrolled out of the visible thread rests at the thread's edge instead
+        if let marker = markerFrame, let thread = slots[.thread].map({ proxy[$0] }) {
+            let inset = Theme.Glass.edgeFade
+            let top = thread.minY + inset
+            let bottom = thread.maxY - inset - marker.height
+            if bottom > top {
+                markerFrame = CGRect(x: marker.minX, y: min(max(marker.minY, top), bottom),
+                                     width: marker.width, height: marker.height)
+            }
+        }
+        var layer = BarLayer(progress: barProgress, talkFrame: talkFrame, markerFrame: markerFrame,
+                             talkState: LightBarState.forTalk(talk.phase), isPaused: covered,
+                             level: { [talk] in talk.level })
+        #if DEBUG
+        layer.recorder = BarTravelRecorder.shared
+        #endif
+        return layer
+    }
 
     private func show(_ route: ShellRoute) {
         // A keyboard left open in Chat would sit over the screen being pushed
