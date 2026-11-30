@@ -1,7 +1,8 @@
 import Foundation
 
 // Standalone checks for Memory's topic chips and search (gap 5.2). Compiled with
-// Nova/Models/Memory.swift and Nova/Services/MemoryTopics.swift. Made up memories only.
+// Nova/Models/Memory.swift, Nova/Utilities/ServerDate.swift and Nova/Services/MemoryTopics.swift.
+// Made up memories only.
 
 private func expect(_ condition: Bool, _ message: String, line: Int = #line) {
     precondition(condition, "line \(line): \(message)")
