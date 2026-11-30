@@ -30,6 +30,12 @@ struct MemoriesView: View {
     @State private var merging: MergeRequest?
     @State private var topic: String?
     @State private var query = ""
+    // A known memory asked to be deleted from its row's long press, until he confirms
+    @State private var deleting: Memory?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // Rows added or removed spring in; with Reduce Motion on they crossfade
+    private var listAnimation: Animation { reduceMotion ? Theme.Motion.crossfade : Theme.Motion.standard }
     #if DEBUG
     @State private var debugOpened = false
     #endif
@@ -54,7 +60,7 @@ struct MemoriesView: View {
                     content
                 }
                 .padding(.horizontal, Theme.Space.margin)
-                .animation(Theme.Motion.standard, value: fetched.value?.pending.map(\.id))
+                .animation(listAnimation, value: fetched.value?.pending.map(\.id))
             }
             .refreshable { await load() }
             .novaScrollEdgeFade()
@@ -80,6 +86,18 @@ struct MemoriesView: View {
             if DebugLaunch.startScreen == "memorydetail", count != nil, !debugOpened { debugOpened = true }
         }
         #endif
+        .confirmationDialog("Delete this memory?", isPresented: Binding(get: { deleting != nil },
+                                                                         set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            // No destructive role: the system draws that in red, which this app never shows
+            Button("Delete") {
+                if let memory = deleting { delete(memory) }
+                deleting = nil
+            }
+            Button("Keep it", role: .cancel) { deleting = nil }
+        } message: {
+            Text("Nova forgets it. Its earlier wording goes with it.")
+        }
         .sheet(isPresented: $isAdding) {
             MemoryEditor(title: "New memory") { text in
                 try await APIService.addMemory(content: text)
@@ -245,7 +263,20 @@ struct MemoriesView: View {
 
         if shown.isEmpty {
             if !bank.memories.isEmpty {
-                EmptyLine(text: emptyFilterWords(selected: selected))
+                // More may still match on pages not loaded yet, so say what was searched
+                let moreToLoad = bank.memories.count < bank.total
+                EmptyLine(text: moreToLoad
+                          ? "None of the \(bank.memories.count) loaded memories match."
+                          : emptyFilterWords(selected: selected))
+                if moreToLoad {
+                    CardGroup {
+                        Button { Task { await loadMore() } } label: {
+                            MenuRowLabel(title: isLoadingMore ? "Loading" : "Show more", showsChevron: false)
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        .disabled(isLoadingMore)
+                    }
+                }
             }
         } else {
             CardGroup {
@@ -258,7 +289,7 @@ struct MemoriesView: View {
                     }
                     .buttonStyle(MenuRowStyle())
                     .contextMenu {
-                        Button { delete(memory) } label: {
+                        Button { deleting = memory } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     }
@@ -278,7 +309,7 @@ struct MemoriesView: View {
                     .disabled(isLoadingMore)
                 }
             }
-            .animation(Theme.Motion.standard, value: shown.map(\.id))
+            .animation(listAnimation, value: shown.map(\.id))
             if selected != nil || !query.isEmpty, shown.count < bank.memories.count {
                 Text("\(shown.count) of \(bank.memories.count) loaded memories match")
                     .novaCaption()
@@ -293,8 +324,8 @@ struct MemoriesView: View {
             return "No \(MemoryTopics.display(selected).lowercased()) memory matches \"\(words)\"."
         }
         if !words.isEmpty { return "No memory matches \"\(words)\"." }
-        if let selected { return "Nothing under \(MemoryTopics.display(selected)) yet." }
-        return "No memories yet."
+        if let selected { return "No memory is filed under \(MemoryTopics.display(selected))." }
+        return "No memories to show."
     }
 
     // MARK: Data loading

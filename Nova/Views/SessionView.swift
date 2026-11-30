@@ -53,7 +53,7 @@ struct SessionView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, isNightly { Task { await tasks.load() } }
         }
-        .onChange(of: service.replyCount) { _, _ in
+        .onChange(of: service.turnCount) { _, _ in
             if isNightly { Task { await tasks.load() } }
         }
         .confirmationDialog("Close this session?", isPresented: $confirmingClose, titleVisibility: .visible) {
@@ -296,6 +296,9 @@ struct NightProgressView: View {
                 PillButton("Try again", kind: .secondary, fillsWidth: false, action: retry)
             case .noTasks:
                 labelRow(right: state.line)
+                if refreshFailed {
+                    NoticeLine(text: "Could not refresh")
+                }
             case .counted:
                 labelRow(right: state.line)
                 bar

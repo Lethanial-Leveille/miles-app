@@ -18,6 +18,10 @@ struct SettingsView: View {
     @State private var listSummary: (lists: Int, left: Int)?
     @State private var testPushDetail = "Check that the Pi can reach this phone"
     @State private var testPushIsSending = false
+    // A row's line says something went wrong: the warning symbol, in primary text
+    @State private var testPushFailed = false
+    @State private var homeFailed = false
+    @State private var healthFailed = false
     @State private var homeDetail = LocationService.statusLine()
     @State private var homeIsSetting = false
     @State private var healthDetail = HealthService.statusLine()
@@ -142,7 +146,7 @@ struct SettingsView: View {
                     Task { await loadReminderCount() }
                     Task { await loadPlanningCounts() }
                     // The last crossing may have changed while another screen was up
-                    if !homeIsSetting { homeDetail = LocationService.statusLine() }
+                    if !homeIsSetting { homeDetail = LocationService.statusLine(); homeFailed = false }
                 }
             }
             .novaScrollEdgeFade()
@@ -180,7 +184,8 @@ struct SettingsView: View {
         Button {
             Task { await sendTestPush() }
         } label: {
-            MenuRowLabel(title: "Send test notification", detail: testPushDetail, showsChevron: false)
+            MenuRowLabel(title: "Send test notification", detail: testPushDetail,
+                         detailFailed: testPushFailed, showsChevron: false)
         }
         .buttonStyle(MenuRowStyle())
         .disabled(testPushIsSending)
@@ -190,7 +195,7 @@ struct SettingsView: View {
         Button {
             Task { await setHome() }
         } label: {
-            MenuRowLabel(title: "Home", detail: homeDetail, showsChevron: false)
+            MenuRowLabel(title: "Home", detail: homeDetail, detailFailed: homeFailed, showsChevron: false)
         }
         .buttonStyle(MenuRowStyle())
         .disabled(homeIsSetting)
@@ -200,7 +205,8 @@ struct SettingsView: View {
         Button {
             Task { await syncHealth() }
         } label: {
-            MenuRowLabel(title: "Apple Health", detail: healthDetail, showsChevron: false)
+            MenuRowLabel(title: "Apple Health", detail: healthDetail, detailFailed: healthFailed,
+                         showsChevron: false)
         }
         .buttonStyle(MenuRowStyle())
         .disabled(healthIsSyncing || !HealthService.isAvailable)
@@ -235,22 +241,26 @@ struct SettingsView: View {
     private func setHome() async {
         homeIsSetting = true
         homeDetail = "Locating"
+        homeFailed = false
         defer { homeIsSetting = false }
         do {
             try await LocationService.setHomeHere()
             homeDetail = LocationService.statusLine()
         } catch {
             homeDetail = error.localizedDescription
+            homeFailed = true
         }
     }
 
     private func sendTestPush() async {
         testPushIsSending = true
         testPushDetail = "Sending"
+        testPushFailed = false
         defer { testPushIsSending = false }
 
         if await PushService.permissionDenied() {
             testPushDetail = "Notifications are off for Nova. Turn them on in iOS Settings."
+            testPushFailed = true
             return
         }
         do {
@@ -258,12 +268,14 @@ struct SettingsView: View {
             testPushDetail = "Sent to \(sent) \(sent == 1 ? "phone" : "phones"). It should arrive in a few seconds."
         } catch {
             testPushDetail = error.localizedDescription
+            testPushFailed = true
         }
     }
 
     private func syncHealth() async {
         healthIsSyncing = true
         healthDetail = "Syncing"
+        healthFailed = false
         defer { healthIsSyncing = false }
         do {
             // The first tap asks for access; later taps just sync
@@ -275,6 +287,7 @@ struct SettingsView: View {
             healthDetail = HealthService.statusLine()
         } catch {
             healthDetail = error.localizedDescription
+            healthFailed = true
         }
     }
 

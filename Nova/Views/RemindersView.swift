@@ -9,6 +9,7 @@ struct RemindersView: View {
     static let cacheKey = "reminders"
 
     @State private var actionError: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var fetched: Fetched<[Reminder]> { cache.fetched(Self.cacheKey, as: [Reminder].self) }
 
@@ -39,7 +40,8 @@ struct RemindersView: View {
                     }
                 }
                 .padding(.horizontal, Theme.Space.margin)
-                .animation(Theme.Motion.standard, value: fetched.value?.map(\.id))
+                .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.standard,
+                           value: fetched.value?.map(\.id))
             }
             .refreshable { await load() }
             .novaScrollEdgeFade()

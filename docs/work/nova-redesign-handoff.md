@@ -232,6 +232,31 @@ Same branch `design/nova-d-p4`, on top of 4a (f2f7d1c).
   listed moments).
 - No red anywhere: the delete confirmations use plain buttons, as before.
 
+**Review fixes (Nov 30, after the first review of 4b).**
+- The nightly bar reloads on every ending of a session turn (`SessionService.turnCount`, bumped in
+  `send`'s defer: done, failure, thrown, dropped stream), not only after a done reply.
+- The zero tasks state shows "Could not refresh" when a refresh failed, like the counted one.
+- A finish the Pi took stays in `TasksTabState.heading` when the read after it fails (the bar keeps the
+  new count while the refresh is marked failed); the next good read clears it. A cancelled read
+  (`CancellationError`, `URLError.cancelled`) is not a failure.
+- Memory: a chip or search that matches none of the loaded rows while more remain says "None of the N
+  loaded memories match" with a Show more row. Edit in a memory's screen works when its history failed
+  to load (it falls back to the wording it was opened with). A row's long press Delete asks first, like
+  the detail screen.
+- `ScreenCache.update` bumps the slot's generation, so an older read in flight cannot bring back a row
+  an edit just removed (checked in `ScreenCacheChecks`).
+- List insert and remove springs (Memory, Reminders, Sessions) crossfade under Reduce Motion.
+- Home, Apple Health and the test notification use the warning symbol when their line is a failure.
+- Tests: the T7 probe read is one snapshot a turn (phase and mic from the same read). The rejected card
+  test failed once because a decided card is retired after the 1.6 s dwell and the next request is
+  pinned in its place, which changes the card's text and frame while the bar's crossing is sampled.
+  The card tests now wait until the pinned card's identifier, label and frame have held still for 2.2 s
+  before crossing; what they check is unchanged.
+
+**The 4am rollover** is computed on the phone, in the phone's own time zone (`NightProgress.nextDayStart`).
+If it differs from the Pi's day, the reloads (on open, on return, after each turn) and the Pi's 409
+`day_changed` on a tick cover the mismatch.
+
 **Known limits.**
 - Memory chips come from loaded pages only, so a category with its only memory on page two shows up
   after "Show more".

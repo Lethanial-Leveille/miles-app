@@ -59,7 +59,6 @@ struct MemoryDetailView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(fetched.value == nil)
                     .accessibilityIdentifier("memory.detail.edit")
                 }
             }

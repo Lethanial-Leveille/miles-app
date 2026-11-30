@@ -80,6 +80,7 @@ struct SessionsListView: View {
     @State private var message: String?
     @State private var closing: Set<Int> = []
     @State private var isStarting = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func key(_ filter: Filter) -> String { "sessions.\(filter.rawValue)" }
     private var fetched: Fetched<[Session]> { cache.fetched(key(filter), as: [Session].self) }
@@ -115,7 +116,8 @@ struct SessionsListView: View {
                     }
                 }
                 .padding(.horizontal, Theme.Space.margin)
-                .animation(Theme.Motion.standard, value: fetched.value?.map(\.id))
+                .animation(reduceMotion ? Theme.Motion.crossfade : Theme.Motion.standard,
+                           value: fetched.value?.map(\.id))
             }
             .refreshable { await load() }
             .novaScrollEdgeFade()

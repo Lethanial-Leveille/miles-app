@@ -56,6 +56,9 @@ final class ScreenCache: ObservableObject {
         change(&value)
         slot.value = value
         slots[key] = slot
+        // A read already in flight began before this edit and may still hold the row that was
+        // just removed, so its answer is not used. Whoever edits reads again after the Pi answers.
+        generations[key] = (generations[key] ?? 0) + 1
     }
 
     // Marks a refresh as failed with the app's own words, over a value that stays

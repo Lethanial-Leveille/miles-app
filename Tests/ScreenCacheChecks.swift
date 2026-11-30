@@ -53,6 +53,17 @@ private func run() async {
     cache.update("nothing", as: [String].self) { $0.append("x") }
     expect(cache.fetched("nothing", as: [String].self).isFirstLoad, "an edit of an empty slot does nothing")
 
+    // An older read in flight cannot bring back a row that an edit just removed
+    cache.update("lists", as: [String].self) { $0 = ["Grocery", "Hardware"] }
+    async let stale: Void = cache.load("lists", as: [String].self) {
+        try await Task.sleep(for: .milliseconds(200))
+        return ["Grocery", "Hardware"]
+    }
+    try? await Task.sleep(for: .milliseconds(30))
+    cache.update("lists", as: [String].self) { $0.removeAll { $0 == "Grocery" } }
+    await stale
+    expect(cache.fetched("lists", as: [String].self).value == ["Hardware"], "a stale read re-added a row")
+
     // A refresh that failed in the app's own words keeps the value
     cache.noteRefreshFailed("lists", as: [String].self)
     expect(cache.fetched("lists", as: [String].self).refreshFailed, "noted")
