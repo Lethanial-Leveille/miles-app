@@ -310,3 +310,20 @@ loop; Codex only if a piece fails two rounds. Every hidden item is listed, one l
 
 Backend, the Mac, push payloads, any route, `main`. No commit trailers. README and `CLAUDE.md`
 changelog updated in the same commits as the visible changes, as the repo's README rule requires.
+
+## 9. Merge blockers (added Nov 29)
+
+`design/nova-d` does not merge into `main` until every item here is done.
+
+1. **Today parity.** Its own piece, built after the Tasks overhaul's Nova changes land on Nova
+   `main`, so main's task editing is copied into Today once. Today must match main's Tasks tab:
+   rename by tapping the title, delete, repeat (the repeat sheet and its badge), the five second
+   undo toast, reading and show links, 44 point targets on the badge and link buttons with the title
+   tap on its own line (the tap to edit fix, c41099f), and the repeat choice in the add task sheet.
+   Until then main's `TasksTabView` stays in the branch, unreachable from the shell, so nothing is
+   lost in the rebase. The NovaUITests tap to edit tests move to Today in that piece.
+2. **No push until the strings are scrubbed** (see the handoff): personal strings in the mockups and
+   spec replaced, history rewritten, every commit rescanned.
+
+Scope moves (Nov 29): the "Needs your tap" card in Talk and Chat (gap 9) moves to piece 4, built on
+one approve and skip engine shared with Approvals. Piece 3 leaves its space.
