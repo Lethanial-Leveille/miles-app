@@ -1,80 +1,68 @@
 import SwiftUI
 
 // What the Pi reports about itself. A missing reading shows as a dash: the Pi could not take
-// it, and showing zero would claim something false.
+// it, and showing zero would claim something false. The last result is kept in the shell's in
+// memory cache; a failed refresh keeps the readings on screen and says so, and the screen has the
+// four states of contract 7.5.
 struct SystemView: View {
-    @State private var details: SystemDetails?
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @EnvironmentObject private var cache: ScreenCache
+    static let cacheKey = "system.details"
 
     // The order a failure matters in: voice is the product, the server feeds this app,
     // and the tunnel is what reaches the Pi from outside
     private let services: [(key: String, label: String)] = [
-        ("miles-voice", "VOICE"),
-        ("miles-server", "SERVER"),
-        ("miles-tunnel", "TUNNEL"),
+        ("miles-voice", "Voice"),
+        ("miles-server", "Server"),
+        ("miles-tunnel", "Tunnel"),
     ]
+
+    private var fetched: Fetched<SystemDetails> { cache.fetched(Self.cacheKey, as: SystemDetails.self) }
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                ScreenHeader(title: "Diagnostics") {
-                    Button {
-                        Task { await load() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .novaFont(13)
-                            .foregroundColor(Theme.textMuted)
-                    }
-                    .accessibilityLabel("Refresh")
-                }
-
-                if isLoading && details == nil {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                } else if let errorMessage, details == nil {
-                    Spacer()
-                    Text(errorMessage)
-                        .novaFont(13, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(24)
-                    Spacer()
-                } else if let details {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .novaFont(11, design: .monospaced)
-                                    .foregroundColor(Theme.textPrimary)
-                                    .padding(.top, 12)
-                            }
-
-                            SectionLabel(title: "SERVICES")
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    SectionBody(fetched: fetched, failureMessage: "Could not reach the Pi.",
+                                retry: { Task { await retry() } }) { details in
+                        SectionLabel("Services")
+                        CardGroup {
                             ForEach(services, id: \.key) { service in
                                 serviceRow(label: service.label, running: details.services[service.key] ?? nil)
                             }
-
-                            SectionLabel(title: "HEALTH")
-                            readingRow("UPTIME", uptime(details.uptimeHours))
-                            readingRow("CORE TEMP", details.coreTempF.map { String(format: "%.1f°F", $0) })
-                            readingRow("VOICE RESTARTS", details.voiceServiceRestarts.map(String.init))
-
-                            SectionLabel(title: "CONVERSATION")
-                            readingRow("MEDIAN LATENCY", details.medianLatencyMs.map { String(format: "%.1fs", $0 / 1000) })
-                            readingRow("TURNS SERVED", details.turnsServed.map(String.init))
-                            readingRow("ACTIVE MEMORIES", details.activeMemories.map(String.init))
-
-                            SectionLabel(title: "BUILD")
-                            readingRow("COMMIT", details.gitCommit)
-                            readingRow("WHISPER", details.whisperModel)
                         }
-                        .padding(.bottom, 32)
+
+                        SectionLabel("Health").padding(.top, Theme.Space.gap)
+                        CardGroup {
+                            readingRow("Uptime", uptime(details.uptimeHours))
+                            readingRow("Core temperature", details.coreTempF.map { String(format: "%.1f°F", $0) })
+                            readingRow("Voice restarts", details.voiceServiceRestarts.map(String.init))
+                        }
+
+                        SectionLabel("Conversation").padding(.top, Theme.Space.gap)
+                        CardGroup {
+                            readingRow("Median latency", details.medianLatencyMs.map { String(format: "%.1fs", $0 / 1000) })
+                            readingRow("Turns served", details.turnsServed.map(String.init))
+                            readingRow("Active memories", details.activeMemories.map(String.init))
+                        }
+
+                        SectionLabel("Build").padding(.top, Theme.Space.gap)
+                        CardGroup {
+                            readingRow("Commit", details.gitCommit)
+                            readingRow("Whisper", details.whisperModel)
+                        }
                     }
-                    .refreshable { await load() }
+                }
+                .padding(.horizontal, Theme.Space.margin)
+            }
+            .refreshable { await load() }
+            .novaScrollEdgeFade()
+            .novaHeaderBar {
+                ScreenHeader(title: "Diagnostics", padded: false) {
+                    RoundIconButton("arrow.clockwise", accessibilityLabel: "Refresh", style: .glass) {
+                        Task { await load() }
+                    }
                 }
             }
         }
@@ -82,48 +70,54 @@ struct SystemView: View {
         .task { await load() }
     }
 
+    // No red in this app, so down is told apart by a hollow dot and the word, not a colour
     private func serviceRow(label: String, running: Bool?) -> some View {
-        // No red in this app, so down is told apart by a hollow dot and the word, not a color
-        let word = running.map { $0 ? "RUNNING" : "DOWN" } ?? "UNKNOWN"
-        return HStack(spacing: 12) {
+        let word = running.map { $0 ? "Running" : "Down" } ?? "Unknown"
+        return HStack(spacing: Theme.Space.gap) {
             Circle()
                 .strokeBorder(running == true ? Theme.accent : Theme.textMuted, lineWidth: 1.5)
                 .background(Circle().fill(running == true ? Theme.accent : .clear))
                 .frame(width: 9, height: 9)
-                .shadow(color: running == true ? Theme.accentGlow : .clear, radius: 4)
+                .accessibilityHidden(true)
 
             Text(label)
-                .novaFont(12, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textPrimary)
-                .tracking(1)
+                .novaText(Theme.TypeSize.body)
+                .foregroundStyle(Theme.textPrimary)
 
-            Spacer()
+            Spacer(minLength: Theme.Space.gap)
 
-            Text(word)
-                .novaFont(11, weight: running == false ? .bold : .regular, design: .monospaced)
-                .foregroundColor(running == true ? Theme.accent : Theme.textPrimary)
-                .tracking(1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if running == false {
+                    Image(systemName: Theme.warningSymbol)
+                        .fontWeight(Theme.Icon.weight)
+                        .accessibilityHidden(true)
+                }
+                Text(word)
+            }
+            .novaText(Theme.TypeSize.card, weight: running == false ? .semibold : .regular)
+            .foregroundStyle(running == true ? Theme.accent : Theme.textPrimary)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch + 8, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
     private func readingRow(_ label: String, _ value: String?) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
             Text(label)
-                .novaFont(11, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
-                .tracking(1)
-            Spacer()
+                .novaText(Theme.TypeSize.card)
+                .foregroundStyle(Theme.textMuted)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: Theme.Space.gap)
             Text(value ?? "—")
-                .novaFont(13, design: .monospaced)
+                .novaText(Theme.TypeSize.card)
                 .monospacedDigit()
-                .foregroundColor(Theme.textPrimary)
-                .lineLimit(1)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .padding(.vertical, Theme.Space.buttonGap)
+        .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -135,18 +129,10 @@ struct SystemView: View {
     }
 
     private func load() async {
-        isLoading = true
-        do {
-            details = try await APIService.fetchStatusDetails()
-            errorMessage = nil
-        } catch {
-            // A failed refresh keeps the last readings on screen and says so above them
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
+        await cache.load(Self.cacheKey, as: SystemDetails.self) { try await APIService.fetchStatusDetails() }
     }
-}
 
-#Preview {
-    SystemView()
+    private func retry() async {
+        await cache.retry(Self.cacheKey, as: SystemDetails.self) { try await APIService.fetchStatusDetails() }
+    }
 }

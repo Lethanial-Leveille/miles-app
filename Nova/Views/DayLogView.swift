@@ -1,7 +1,8 @@
 import SwiftUI
 
 // One day of the conversation log, opened from a Menu row. The messages come from the Menu's
-// own in memory history, so they show at once. They read oldest first, like a day.
+// own in memory history, so they show at once. They read oldest first, like a day. If the day is
+// not in what is loaded (the log refreshed to a shorter page), it says so in words.
 struct DayLogView: View {
     let key: Double
 
@@ -17,41 +18,28 @@ struct DayLogView: View {
             Theme.background.ignoresSafeArea()
 
             ScrollView {
-                LazyVStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    if menu.history.refreshFailed {
+                        NoticeLine(text: "Could not refresh")
+                    }
                     if let section {
-                        ForEach(Array(section.messages.reversed())) { message in
-                            HistoryRow(message: message, isExpanded: expanded.contains(message.id))
-                                .padding(.horizontal, Theme.Space.margin)
-                                .contentShape(Rectangle())
-                                .onTapGesture { toggle(message) }
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityHint(expanded.contains(message.id) ? "Collapses the message" : "Shows the full message")
-                            Rectangle()
-                                .fill(Theme.hairline)
-                                .frame(height: Theme.Size.hairline)
-                                .padding(.horizontal, Theme.Space.margin)
+                        LogCard(messages: Array(section.messages.reversed()), expanded: $expanded)
+                    } else if let failure = menu.history.failure {
+                        SectionFailure(message: "Could not load the log. \(failure)") {
+                            Task { await menu.retryHistory() }
                         }
+                    } else if menu.history.isFirstLoad {
+                        PlaceholderGroup()
                     } else {
-                        Text("Nothing logged on this day.")
-                            .novaCaption()
-                            .foregroundStyle(Theme.textMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(Theme.Space.margin)
+                        EmptyLine(text: "Nothing logged on this day.")
                     }
                 }
+                .padding(.horizontal, Theme.Space.margin)
             }
+            .refreshable { await menu.loadHistory() }
             .novaScrollEdgeFade()
             .novaHeaderBar { ScreenHeader(title: section?.menuTitle ?? "Log", padded: false) }
         }
-    }
-
-    private func toggle(_ message: Message) {
-        withAnimation(Theme.Motion.quick) {
-            if expanded.contains(message.id) {
-                expanded.remove(message.id)
-            } else {
-                expanded.insert(message.id)
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
     }
 }

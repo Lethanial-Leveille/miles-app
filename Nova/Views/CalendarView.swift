@@ -1,23 +1,23 @@
 import SwiftUI
 
-// The week from the start of today across every calendar Nova reads. Only MILES calendar
-// events can be changed here, the same rule Nova follows by voice, and the Pi enforces it.
+// The week from the start of today across every calendar Nova reads ("Whole week" from Today).
+// Only MILES calendar events can be changed here, the same rule Nova follows by voice, and the Pi
+// enforces it. It reads the same in memory week Today does (ScheduleStore), so it opens with the
+// last result at once and refreshes quietly, and has the four states of contract 7.5.
 struct CalendarView: View {
-    @State private var week: CalendarWeek?
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @EnvironmentObject private var schedule: ScheduleStore
     // The Pi's own sentence about the last change, like "Moved Gym to 4 PM"
     @State private var lastResult: String?
     @State private var editing: CalendarEvent?
 
-    private let days = 7
+    private let days = ScheduleStore.days
 
     // Every day of the window, empty ones included, so a free day reads as free
-    private var sections: [(day: Date, events: [CalendarEvent])] {
+    private func sections(_ week: CalendarWeek) -> [(day: Date, events: [CalendarEvent])] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         // A multi day event that began before today is still happening, so it belongs under today
-        let byDay = Dictionary(grouping: week?.events ?? []) { max($0.day ?? today, today) }
+        let byDay = Dictionary(grouping: week.events) { max($0.day ?? today, today) }
         return (0..<days).compactMap { offset in
             calendar.date(byAdding: .day, value: offset, to: today).map { ($0, byDay[$0] ?? []) }
         }
@@ -27,164 +27,143 @@ struct CalendarView: View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                ScreenHeader(title: "Your week")
-
-                if let lastResult {
-                    banner(lastResult, color: Theme.accent)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    content
                 }
-                if let errorMessage, week != nil {
-                    banner(errorMessage, color: Theme.textPrimary)
-                }
-                if let unreadable = week?.unreadable, !unreadable.isEmpty {
-                    // A calendar Google refused would otherwise just look like a quiet week
-                    banner("Could not read \(unreadable.joined(separator: ", ")). This week may be missing events.",
-                           color: Theme.textPrimary)
-                }
-
-                if isLoading && week == nil {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                } else if let errorMessage, week == nil {
-                    Spacer()
-                    Text(errorMessage)
-                        .novaFont(13, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(24)
-                    Spacer()
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(sections, id: \.day) { section in
-                                SectionLabel(title: dayTitle(section.day))
-                                if section.events.isEmpty {
-                                    Text("Nothing scheduled")
-                                        .novaFont(12, design: .monospaced)
-                                        .foregroundColor(Theme.textMuted)
-                                        .padding(.horizontal, 20)
-                                        .padding(.vertical, 10)
-                                } else {
-                                    ForEach(section.events) { event in
-                                        EventRow(event: event) { editing = event }
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.bottom, 32)
-                    }
-                    .refreshable { await load() }
-                }
+                .padding(.horizontal, Theme.Space.margin)
             }
+            .refreshable { await schedule.load() }
+            .novaScrollEdgeFade()
+            .novaHeaderBar { ScreenHeader(title: "Your week", padded: false) }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .task { await load() }
+        .task { await schedule.load() }
         .sheet(item: $editing) { event in
             EventEditor(event: event) { result in
                 lastResult = result
-                await load()
+                await schedule.load()
             }
             .presentationDetents([.large])
         }
     }
 
-    private func banner(_ text: String, color: Color) -> some View {
-        Text(text)
-            .novaFont(11, design: .monospaced)
-            .foregroundColor(color)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+    @ViewBuilder
+    private var content: some View {
+        let week = schedule.week
+        if let value = week.value {
+            if week.refreshFailed {
+                NoticeLine(text: "Could not refresh")
+                    .transition(.opacity)
+            }
+            if !value.unreadable.isEmpty {
+                // A calendar Google refused would otherwise just look like a quiet week
+                NoticeLine(text: "Could not read \(value.unreadable.joined(separator: ", ")). This week may be missing events.")
+            }
+            if let lastResult {
+                Text(lastResult)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(sections(value), id: \.day) { section in
+                SectionLabel(dayTitle(section.day))
+                    .padding(.top, Theme.Space.gap / 2)
+                if section.events.isEmpty {
+                    EmptyLine(text: "Nothing scheduled")
+                } else {
+                    CardGroup {
+                        ForEach(section.events) { event in
+                            EventRow(event: event) { editing = event }
+                        }
+                    }
+                }
+            }
+        } else if let failure = week.failure {
+            // A 502 carries Google's reason, which is the thing to see when a token expires
+            SectionFailure(message: "Could not load your week. \(failure)") {
+                Task { await schedule.retry() }
+            }
+        } else {
+            PlaceholderGroup()
+        }
     }
 
     private func dayTitle(_ day: Date) -> String {
         let calendar = Calendar.current
-        let date = day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()).uppercased()
-        if calendar.isDateInToday(day) { return "TODAY  ·  \(date)" }
-        if calendar.isDateInTomorrow(day) { return "TOMORROW  ·  \(date)" }
+        let date = day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        if calendar.isDateInToday(day) { return "Today, \(date)" }
+        if calendar.isDateInTomorrow(day) { return "Tomorrow, \(date)" }
         return date
-    }
-
-    private func load() async {
-        isLoading = true
-        do {
-            week = try await APIService.fetchCalendar(days: days)
-            errorMessage = nil
-        } catch {
-            // A 502 carries Google's reason, which is the thing to see when a token expires
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
     }
 }
 
 // MARK: Row
 
+// A stripe down the edge (cyan for a MILES event that can be changed here, muted grey for every
+// other calendar), the time, the title, and the calendar's name
 private struct EventRow: View {
     let event: CalendarEvent
     let onEdit: () -> Void
 
     var body: some View {
-        Button(action: onEdit) {
-            HStack(alignment: .top, spacing: 12) {
-                // An accent edge marks what can be changed here
-                Rectangle()
-                    .frame(width: 2)
-                    .foregroundColor(event.editable ? Theme.accent : Theme.textMuted.opacity(0.3))
+        if event.editable {
+            Button(action: onEdit) { content }
+                .buttonStyle(MenuRowStyle())
+                .accessibilityHint("Edit this event")
+        } else {
+            content
+        }
+    }
 
-                Text(timeText)
-                    .novaFont(11, design: .monospaced)
-                    .monospacedDigit()
-                    .foregroundColor(Theme.textMuted)
-                    .frame(width: 72, alignment: .leading)
-                    .padding(.top, 2)
+    private var content: some View {
+        HStack(alignment: .top, spacing: Theme.Space.gap) {
+            RoundedRectangle(cornerRadius: Theme.Rows.stripeRadius)
+                .fill(event.editable ? Theme.accent : Theme.textMuted)
+                .frame(width: Theme.Rows.stripe)
+                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(event.title)
-                        .novaFont(14, weight: .medium)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.leading)
-
-                    Text(details)
-                        .novaFont(9, design: .monospaced)
-                        .foregroundColor(event.editable ? Theme.accent : Theme.textMuted)
-                        .tracking(1)
-                }
-
-                Spacer(minLength: 4)
-
-                if event.editable {
-                    Image(systemName: "pencil")
-                        .novaFont(11)
-                        .foregroundColor(Theme.accent)
-                        .padding(.top, 3)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.title)
+                    .novaText(Theme.TypeSize.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                Text(caption)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .multilineTextAlignment(.leading)
             }
-            .padding(.trailing, 20)
-            .padding(.vertical, 10)
-            .padding(.leading, 20)
-            .overlay(alignment: .bottom) {
-                Rectangle().frame(height: 1).foregroundColor(Theme.textMuted.opacity(0.14))
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if event.editable {
+                Image(systemName: "pencil")
+                    .fontWeight(Theme.Icon.weight)
+                    .foregroundStyle(Theme.textMuted)
+                    .accessibilityHidden(true)
             }
         }
-        .buttonStyle(.plain)
-        .disabled(!event.editable)
-        .accessibilityHint(event.editable ? "Edit this event" : "Read only")
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .padding(.vertical, Theme.Rows.eventPaddingV)
+        .frame(maxWidth: .infinity, minHeight: Theme.Rows.menu, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
-    private var timeText: String {
-        guard !event.allDay, let start = event.startDate else { return "ALL DAY" }
-        let first = start.formatted(date: .omitted, time: .shortened)
-        guard let end = event.endDate else { return first }
-        return "\(first)\n\(end.formatted(date: .omitted, time: .shortened))"
-    }
-
-    private var details: String {
-        var parts = [event.calendar.uppercased()]
-        if event.repeating { parts.append("REPEATS") }
-        return parts.joined(separator: "  ·  ")
+    // "2:00 PM to 3:00 PM, MILES, repeats"
+    private var caption: String {
+        var parts: [String] = []
+        if event.allDay || event.startDate == nil {
+            parts.append("All day")
+        } else if let start = event.startDate {
+            let first = start.formatted(date: .omitted, time: .shortened)
+            if let end = event.endDate {
+                parts.append("\(first) to \(end.formatted(date: .omitted, time: .shortened))")
+            } else {
+                parts.append(first)
+            }
+        }
+        parts.append(event.calendar)
+        if event.repeating { parts.append("repeats") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -230,48 +209,26 @@ struct EventEditor: View {
             Theme.background.ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Button("CANCEL") { dismiss() }
-                            .novaFont(11, design: .monospaced)
-                            .foregroundColor(Theme.textMuted)
-                        Spacer()
-                        Text("EDIT EVENT")
-                            .novaFont(12, weight: .bold, design: .monospaced)
-                            .foregroundColor(Theme.textPrimary)
-                            .tracking(3)
-                        Spacer()
-                        Button {
-                            Task { await save() }
-                        } label: {
-                            if isWorking {
-                                ProgressView().tint(Theme.accent)
-                            } else {
-                                Text("SAVE")
-                                    .novaFont(11, weight: .bold, design: .monospaced)
-                                    .foregroundColor(canSave ? Theme.accent : Theme.textMuted)
-                            }
-                        }
-                        .disabled(!canSave)
-                    }
-                    .padding(.top, 20)
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    Text("Edit event")
+                        .novaDisplay()
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, Theme.Space.cardPadding)
 
-                    fieldLabel("TITLE")
+                    fieldLabel("Title")
                     TextField("", text: $title)
-                        .novaFont(15)
-                        .foregroundColor(Theme.textPrimary)
+                        .novaText(Theme.TypeSize.body)
+                        .foregroundStyle(Theme.textPrimary)
                         .tint(Theme.accent)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Theme.surface)
-                        // Clipped first, or the fill's square corners show past the pill
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Theme.textMuted.opacity(0.25), lineWidth: 1))
+                        .padding(.horizontal, Theme.Space.cardPadding)
+                        .frame(minHeight: 48)
+                        .background(Theme.surface, in: Capsule())
 
                     if event.allDay {
                         note("An all day event can only have its title changed.")
                     } else {
-                        fieldLabel("STARTS")
+                        fieldLabel("Starts")
                         DatePicker("", selection: $start)
                             .labelsHidden()
                             .tint(Theme.accent)
@@ -280,7 +237,7 @@ struct EventEditor: View {
                                 end = end.addingTimeInterval(new.timeIntervalSince(old))
                             }
 
-                        fieldLabel("ENDS")
+                        fieldLabel("Ends")
                         DatePicker("", selection: $end, in: start.addingTimeInterval(60)...)
                             .labelsHidden()
                             .tint(Theme.accent)
@@ -292,26 +249,22 @@ struct EventEditor: View {
                     note("Changes happen at once and are not part of Nova's spoken undo.")
 
                     if let errorMessage {
-                        Text(errorMessage)
-                            .novaFont(11, design: .monospaced)
-                            .foregroundColor(Theme.textPrimary)
+                        NoticeLine(text: errorMessage)
                     }
 
-                    Button {
-                        confirmingDelete = true
-                    } label: {
-                        Text("DELETE EVENT")
-                            .novaFont(12, weight: .bold, design: .monospaced)
-                            .tracking(2)
-                            .foregroundColor(Theme.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .overlay(Capsule().stroke(Theme.textMuted.opacity(0.5), lineWidth: 1))
+                    PillButtonPair {
+                        PillButton(isWorking ? "Saving" : "Save") { Task { await save() } }
+                            .disabled(!canSave)
+                    } second: {
+                        PillButton("Cancel", kind: .secondary) { dismiss() }
                     }
-                    .disabled(isWorking)
-                    .padding(.top, 16)
+                    .padding(.top, Theme.Space.gap)
+
+                    PillButton("Delete event", kind: .secondary) { confirmingDelete = true }
+                        .disabled(isWorking)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.Space.margin)
+                .padding(.bottom, Theme.Space.margin)
             }
         }
         .interactiveDismissDisabled(isWorking)
@@ -325,17 +278,14 @@ struct EventEditor: View {
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .novaFont(9, weight: .medium, design: .monospaced)
-            .foregroundColor(Theme.textMuted)
-            .tracking(3)
+        SectionLabel(text)
             .padding(.top, 4)
     }
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .novaFont(10, design: .monospaced)
-            .foregroundColor(Theme.textMuted)
+            .novaCaption()
+            .foregroundStyle(Theme.textMuted)
     }
 
     private func save() async {
@@ -366,8 +316,4 @@ struct EventEditor: View {
         }
         isWorking = false
     }
-}
-
-#Preview {
-    CalendarView()
 }

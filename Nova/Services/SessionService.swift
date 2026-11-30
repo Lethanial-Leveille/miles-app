@@ -18,6 +18,8 @@ final class SessionService: ObservableObject {
     @Published private(set) var stage: String? = nil
     @Published private(set) var turnStartedAt: Date? = nil
     @Published private(set) var replyCount = 0
+    // Counts every turn that ended, whatever way it ended
+    @Published private(set) var turnCount = 0
     @Published var errorMessage: String? = nil
     // Set when the Pi said 409: whatever the last load showed, the session is not open now
     @Published private(set) var refusedAsClosed = false
@@ -62,6 +64,9 @@ final class SessionService: ObservableObject {
             isTyping = false
             isResponding = false
             stage = nil
+            // Every ending of a turn (done, failure, thrown, dropped stream): a tool may have
+            // changed tasks even when no reply came back, so the nightly bar reads again
+            turnCount += 1
         }
 
         var streamed = ""

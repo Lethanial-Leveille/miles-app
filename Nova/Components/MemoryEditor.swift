@@ -43,93 +43,77 @@ struct MemoryEditor: View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button("CANCEL") { dismiss() }
-                        .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                    Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     Text(title)
-                        .novaFont(12, weight: .bold, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(3)
-                    Spacer()
-                    Button {
-                        Task { await commit() }
-                    } label: {
-                        if isSaving {
-                            ProgressView().tint(Theme.accent)
-                        } else {
-                            Text("SAVE")
-                                .novaFont(11, weight: .bold, design: .monospaced)
-                                .foregroundColor(canSave ? Theme.accent : Theme.textMuted)
+                        .novaDisplay()
+                        .foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, Theme.Space.cardPadding)
+
+                    TextEditor(text: $text)
+                        .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                        .foregroundStyle(Theme.textPrimary)
+                        .tint(Theme.accent)
+                        .scrollContentBackground(.hidden)
+                        .padding(Theme.Space.buttonGap)
+                        .frame(minHeight: 140, maxHeight: 260)
+                        .background(Theme.surface,
+                                    in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                                .strokeBorder(focused ? Theme.accent : Theme.border,
+                                              lineWidth: Theme.Size.hairline)
                         }
-                    }
-                    .disabled(!canSave)
-                }
-                .padding(.top, 20)
+                        .focused($focused)
+                        .disabled(isDrafting)
+                        .opacity(isDrafting ? 0.5 : 1)
+                        .accessibilityIdentifier("memory.editor.text")
 
-                TextEditor(text: $text)
-                    .novaFont(15)
-                    .foregroundColor(Theme.textPrimary)
-                    .tint(Theme.accent)
-                    .scrollContentBackground(.hidden)
-                    .padding(10)
-                    .frame(minHeight: 140, maxHeight: 260)
-                    .background(Theme.surface)
-                    // Rounded, not a pill: it grows tall, and a pill stretched tall looks wrong
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Theme.accent.opacity(focused ? 0.6 : 0.3), lineWidth: 1)
-                    )
-                    .focused($focused)
-                    .disabled(isDrafting)
-                    .overlay {
-                        if isDrafting {
-                            ProgressView().tint(Theme.accent)
-                        }
+                    if isDrafting {
+                        Text("Writing one version of both")
+                            .novaCaption()
+                            .foregroundStyle(Theme.textMuted)
                     }
 
-                if isMerge {
-                    Button {
-                        Task { await draft() }
-                    } label: {
-                        Text("COMBINE BOTH")
-                            .novaFont(10, weight: .bold, design: .monospaced)
-                            .foregroundColor(isDrafting ? Theme.textMuted : Theme.accent)
-                            .tracking(2)
+                    if isMerge {
+                        PillButton("Combine both", kind: .secondary) { Task { await draft() } }
+                            .disabled(isDrafting || isSaving)
                     }
-                    .disabled(isDrafting || isSaving)
+
+                    Text(isMerge
+                         ? "Replaces both with this one. The older wording stays in its history."
+                         : "Stored exactly as written. Nova treats it as something you told her.")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+
+                    if let draftNote {
+                        Text(draftNote)
+                            .novaCaption()
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    if let note {
+                        Text(note)
+                            .novaCaption()
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    if let errorMessage {
+                        NoticeLine(text: errorMessage)
+                    }
+
+                    PillButtonPair {
+                        PillButton(isSaving ? "Saving" : "Save") { Task { await commit() } }
+                            .disabled(!canSave)
+                            .accessibilityIdentifier("memory.editor.save")
+                    } second: {
+                        PillButton("Cancel", kind: .secondary) { dismiss() }
+                            .accessibilityIdentifier("memory.editor.cancel")
+                    }
+                    .padding(.top, Theme.Space.gap)
                 }
-
-                Text(isMerge
-                     ? "Replaces both with this one. The older wording stays in its history."
-                     : "Stored exactly as written. Nova treats it as something you told her.")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-
-                if let draftNote {
-                    Text(draftNote)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                }
-
-                if let note {
-                    Text(note)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.accent)
-                }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                }
-
-                Spacer()
+                .padding(.horizontal, Theme.Space.margin)
+                .padding(.bottom, Theme.Space.margin)
             }
-            .padding(.horizontal, 20)
         }
         .task {
             // With nothing to start from, the draft is the starting point

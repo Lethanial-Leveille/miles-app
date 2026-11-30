@@ -73,6 +73,10 @@ final class TasksTabState: ObservableObject {
     // A refresh failed over a snapshot that is still on screen; Today says so quietly
     @Published private(set) var refreshFailed = false
     @Published private(set) var busy: Set<Int> = []
+    // Where a finish or reopen that the Pi has not answered yet is heading (task id to done).
+    // The nightly review counts these at once, so unticking lowers its bar in the same frame;
+    // the read after the Pi's answer replaces them.
+    @Published private(set) var heading: [Int: Bool] = [:]
     @Published private(set) var toast = UndoToastMachine()
 
     @Published private var errorMessage: String?
@@ -137,9 +141,15 @@ final class TasksTabState: ObservableObject {
             overview = fresh
             loadError = nil
             refreshFailed = false
+            // A good read is the Pi's own answer: heldover headings (from a failed read after a
+            // finish) are done with, except for a change still on its way
+            heading = heading.filter { busy.contains($0.key) }
             if dayChanged { errorMessage = nil }
         } catch {
             guard mine == loadSequence else { return }
+            // A read that was cancelled (the screen went away) is not a failure
+            if error is CancellationError { return }
+            if (error as? URLError)?.code == .cancelled { return }
             if overview == nil {
                 loadError = error.localizedDescription
             } else {
@@ -153,9 +163,17 @@ final class TasksTabState: ObservableObject {
     func toggle(_ action: TaskRowAction, title: String = "the task", onComplete: () -> Void = {}) async {
         guard busy.insert(action.taskID).inserted else { return }
         defer { busy.remove(action.taskID) }
+        heading[action.taskID] = action.kind == .complete
+        // Cleared after the read below, so the count never flickers back between the answer and
+        // the new snapshot. If the Pi took the change but that read fails, it stays while the
+        // refresh is marked failed, so the nightly bar does not go back to the old count; the
+        // next good read replaces it.
+        var applied = false
+        defer { if !(applied && refreshFailed) { heading[action.taskID] = nil } }
         dismissMessage()
         do {
             let result = try await applyAction(action)
+            applied = true
             if action.kind == .complete {
                 onComplete()
                 offerUndo(result.changeId, "Completed \(title)")

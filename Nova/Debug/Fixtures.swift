@@ -47,7 +47,9 @@ enum NovaFixtures {
 
 // Other launch arguments for reaching a screen without driving the simulator
 //
-// -novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history
+// -novaStartScreen talk|chat|menu|today|calendar|approvals|review|memory|lists|reminders|sessions|settings|history
+//                  |system|night|day|memorydetail|listdetail
+// -novaTasksDone "1,2,4" starts those fixture tasks finished (default 1), for the nightly bar
 // -novaChatScrollTo 6    holds Chat with that message at the top edge
 // -novaStartDay 1        opens Today on that day of the strip
 // -novaScrollToEnd       scrolls Today and Menu to their last row
@@ -98,13 +100,19 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
             client.urlProtocol(self, didLoad: answer.body)
             client.urlProtocolDidFinishLoading(self)
         }
+        let fail = {
+            client.urlProtocol(self, didFailWithError: URLError(answer.failure ?? .timedOut))
+        }
+        let act = answer.failure == nil ? deliver : fail
         // -novaFixturesTurnDelay 2: a chat turn that takes that long, for Talk's Thinking rules
-        if path == "/chat/stream", let delay = Self.turnDelay, delay > 0 {
+        var delay = answer.delay
+        if path == "/chat/stream", let turn = Self.turnDelay, turn > 0 { delay = turn }
+        if delay > 0 {
             // The loading system keeps this protocol and its client alive until it finishes
-            let later = Later(run: deliver)
+            let later = Later(run: act)
             DispatchQueue.global().asyncAfter(deadline: .now() + delay) { later.run() }
         } else {
-            deliver()
+            act()
         }
     }
 
@@ -140,17 +148,32 @@ nonisolated struct FixtureAnswer {
     var status = 200
     var contentType = "application/json"
     var body: Data
+    // The request fails the way a dead connection does, instead of answering
+    var failure: URLError.Code?
+    // Seconds before it answers or fails
+    var delay: Double = 0
 }
 
 nonisolated enum FixtureData {
     // Changed by taps while the app runs, so finishing a task shows after the reload
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var finished: Set<Int> = [1]
+    // -novaTasksDone "1,2,4" starts those tasks finished (default: only the first), so the nightly
+    // review's bar can be shown at any count
+    nonisolated(unsafe) private static var finished: Set<Int> = {
+        guard let spec = UserDefaults.standard.string(forKey: "novaTasksDone") else { return [1] }
+        return Set(spec.split(separator: ",").compactMap { Int($0) })
+    }()
     nonisolated(unsafe) private static var added: [[String: Any]] = []
     // Seeded day tasks the swipe sent to the backlog
     nonisolated(unsafe) private static var movedToBacklog: Set<Int> = []
     // Every chat turn sent, in order, for the Talk probe the UI tests read
     nonisolated(unsafe) private static var chatMessages: [String] = []
+    // What the approval routes hold: each request's status, the Mac's result line, the answer
+    // chosen on a follow up, and every call received
+    nonisolated(unsafe) private static var approvalStatus: [Int: String] = [:]
+    nonisolated(unsafe) private static var approvalResult: [Int: String] = [:]
+    nonisolated(unsafe) private static var approvalChoice: [Int: String] = [:]
+    nonisolated(unsafe) private static var approvalLog: [String] = []
 
     static var sentChat: [String] {
         lock.lock(); defer { lock.unlock() }
@@ -181,7 +204,7 @@ nonisolated enum FixtureData {
             let start = max(end - limit, 0)
             return json(Array(all[start..<end]))
         case ("GET", "/approvals"):
-            return json(["approvals": empty ? [] : [approval()]])
+            return json(["approvals": empty ? [] : approvalList()])
         case ("GET", "/tasks/overview"):
             return json(tasksOverview(empty: empty))
         case ("GET", "/calendar/events"):
@@ -194,12 +217,23 @@ nonisolated enum FixtureData {
         case ("GET", "/sessions"):
             return json(["sessions": empty ? [] : sessions(openOnly: q("status") == "open")])
         case ("GET", "/memories"):
-            return json(["total": empty ? 0 : 4, "memories": empty ? [] : memories()])
+            let known = empty ? [] : memories()
+            return json(["total": known.count, "memories": known])
         case ("GET", "/memories/pending"):
-            return json(empty ? [] : [["id": 9, "content": "Jordan has a chemistry quiz on Friday",
-                                       "category": "school", "source": "chat", "confidence": "medium"]])
+            lock.lock(); defer { lock.unlock() }
+            let waiting = empty || memoryDecided.contains(9) ? [] : [pendingMemory]
+            return json(waiting)
         case ("GET", "/memories/similar"):
-            return json(["pairs": []])
+            lock.lock(); defer { lock.unlock() }
+            let judged = empty || memoryDismissed || memoryDeleted.contains(1) || memoryDeleted.contains(7)
+            return json(["pairs": judged ? [] : [["a": ["id": 1, "content": "Alex prefers evening sessions"],
+                                                  "b": ["id": 7, "content": "Alex likes his tutoring sessions in the evening"]]]])
+        case ("POST", "/memories/similar/dismiss"):
+            lock.lock(); defer { lock.unlock() }
+            memoryDismissed = true
+            return FixtureAnswer(status: 204, body: Data())
+        case ("POST", "/memories"):
+            return FixtureAnswer(status: 204, body: Data())
         case ("POST", "/tasks"):
             let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
             let title = (object?["title"] as? String) ?? "New task"
@@ -228,6 +262,9 @@ nonisolated enum FixtureData {
         }
 
         let parts = path.split(separator: "/").map(String.init)
+        if parts.count >= 2, parts[0] == "approvals", let id = Int(parts[1]) {
+            return approvalRoute(method: method, id: id, action: parts.count > 2 ? parts[2] : nil, body: body)
+        }
         if method == "POST", parts.count == 3, parts[0] == "tasks", parts[2] == "backlog", let id = Int(parts[1]) {
             lock.lock(); defer { lock.unlock() }
             movedToBacklog.insert(id)
@@ -243,6 +280,34 @@ nonisolated enum FixtureData {
             }
             return json(["task": taskObject(id: id, title: taskTitle(id), done: finished.contains(id))])
         }
+        // Memory: approve and delete change the fixture's own state only
+        if parts.count >= 2, parts[0] == "memories", let id = Int(parts[1]) {
+            lock.lock(); defer { lock.unlock() }
+            switch (method, parts.count > 2 ? parts[2] : "") {
+            case ("POST", "approve"):
+                memoryDecided.insert(id)
+                return FixtureAnswer(status: 204, body: Data())
+            case ("DELETE", ""):
+                // Discarding the pending memory decides it; deleting a known one removes it
+                memoryDeleted.insert(id)
+                if id == 9 { memoryDecided.insert(id) }
+                return FixtureAnswer(status: 204, body: Data())
+            case ("GET", "history"):
+                // The first memory has been reworded once, so the history screen has something
+                // to show; the others have never changed
+                let now = naive(Date())
+                let before = naive(at(day: -20, hour: 9))
+                var chain: [[String: Any]] = [["id": id, "content": memoryContent(id), "status": "active",
+                                               "created_at": now, "superseded_by": NSNull(), "superseded_at": NSNull()]]
+                if id == 1 {
+                    chain.append(["id": 40, "content": "Alex prefers sessions after school", "status": "superseded",
+                                  "created_at": before, "superseded_by": id, "superseded_at": now])
+                }
+                return json(chain)
+            default:
+                return nil
+            }
+        }
         if method == "GET", parts.count == 3, parts[0] == "lists", parts[2] == "items" {
             return json(empty ? [] : [["id": 11, "text": "Eggs", "checked": false, "checked_at": NSNull(),
                                        "created_at": naive(Date())],
@@ -250,10 +315,19 @@ nonisolated enum FixtureData {
                                        "created_at": naive(Date())]])
         }
         if method == "GET", parts.count == 2, parts[0] == "sessions", let id = Int(parts[1]) {
-            return json(["session": sessionObject(id: id, open: true),
+            // The opening line is saved by the Pi and can be out of date (it says 1/4 here even
+            // when more are done): the live bar above it is the number to trust
+            let opening = at(day: 0, hour: 21, minute: 31)
+            return json(["session": sessionObject(id: id, open: id != 2),
                          "messages": [["id": 1, "role": "assistant",
-                                       "text": "Good evening, Lethanial. Three things are left from today.",
-                                       "created_at": naive(Date())]]])
+                                       "text": "Good evening, Lethanial. Today 1/4 so far. Stretching is still open. Move it to tomorrow?",
+                                       "created_at": naive(opening)],
+                                      ["id": 2, "role": "user",
+                                       "text": "Yes, and keep the afternoon free to study.",
+                                       "created_at": naive(opening.addingTimeInterval(60))],
+                                      ["id": 3, "role": "assistant",
+                                       "text": "Done. Tomorrow afternoon stays clear for studying.",
+                                       "created_at": naive(opening.addingTimeInterval(75))]]])
         }
         return nil
     }
@@ -338,24 +412,173 @@ nonisolated enum FixtureData {
 
     // MARK: Approvals, memories, lists, sessions
 
-    private static func approval() -> [String: Any] {
-        let expires = ISO8601DateFormatter().string(from: Date().addingTimeInterval(2 * 3600))
-        return ["id": 12, "kind": "imessage", "summary": "Reminder text to Alex",
-                "text": "Hi Alex, a reminder that we meet tomorrow at 4:15 PM on Zoom.",
-                "chat_name": "Alex", "status": "pending", "expires_at": expires, "result": NSNull(),
-                "payload": ["parts": ["Hi Alex, a reminder that we meet tomorrow at 4:15 PM on Zoom.",
-                                      "https://zoom.example.com/j/0000000000"]]]
+    // The requests waiting in the fixtures: a plain Evallo change, a follow up question, and three
+    // reminder drafts, by id. Nothing is ever sent; a decision only changes the fixture's own state.
+    //   10 plain Evallo change   11 follow up (Completed or Canceled)   12 to 14 reminders (Alex,
+    //   Jordan, Sam)
+    private static let approvalSeeds: [Int] = [10, 11, 12, 13, 14]
+    private static let approvalMade = Date()
+
+    private static func approvalObject(_ id: Int) -> [String: Any] {
+        let expires = ISO8601DateFormatter().string(from: approvalMade.addingTimeInterval(2 * 3600))
+        var object: [String: Any] = ["id": id, "kind": "imessage", "summary": "", "text": NSNull(),
+                                     "chat_name": NSNull(), "status": approvalStatus[id] ?? "pending",
+                                     "expires_at": expires,
+                                     "result": approvalResult[id].map { $0 as Any } ?? NSNull()]
+        func draft(_ name: String, _ words: String) {
+            object["summary"] = "Reminder text to \(name)"
+            object["text"] = words
+            object["chat_name"] = name
+            object["payload"] = ["parts": [words, "https://zoom.example.com/j/0000000000"]]
+        }
+        switch id {
+        case 10:
+            object["kind"] = "evallo_edit"
+            object["summary"] = "Move Jordan's session on Thursday to 5:00 PM in Evallo"
+        case 11:
+            object["kind"] = "evallo_status"
+            object["summary"] = "Session follow up for Alex"
+            let start = at(day: 0, hour: 16, minute: 15)
+            object["payload"] = ["first_name": "Alex", "start": withOffset(start),
+                                 "end": withOffset(start.addingTimeInterval(90 * 60)),
+                                 "options": ["Completed", "Canceled"]]
+            if let choice = approvalChoice[id] {
+                var payload = object["payload"] as? [String: Any] ?? [:]
+                payload["choice"] = choice
+                object["payload"] = payload
+            }
+        case 12: draft("Alex", "Hi Alex, a reminder that we meet tomorrow at 4:15 PM on Zoom.")
+        case 13: draft("Jordan", "Hi Jordan, see you tomorrow at 6:00 PM. Bring the practice set from last time.")
+        default: draft("Sam", "Hey Sam, just a reminder that your session is tomorrow at 7:30 PM.")
+        }
+        return object
+    }
+
+    // -novaFixturesNoApprovals: nothing waiting, so Talk has no pinned card (the Talk rule tests)
+    private static func approvalList() -> [[String: Any]] {
+        guard !ProcessInfo.processInfo.arguments.contains("-novaFixturesNoApprovals") else { return [] }
+        lock.lock(); defer { lock.unlock() }
+        return approvalSeeds.filter { (approvalStatus[$0] ?? "pending") == "pending" }.map(approvalObject)
+    }
+
+    // How the next approve or answer ends, from -novaApprovalOutcome: ok (default), reject (the Pi
+    // answers 409), timeout (the call times out, but the Pi did get it; reading it back answers
+    // after a pause), timeoutLost (the call and the read back both time out).
+    // -novaApprovalExpired 12,13 makes those ids answer 410, expired.
+    // -novaApprovalDelay 1.5 makes an approve answer that late.
+    private static var approvalOutcome: String {
+        UserDefaults.standard.string(forKey: "novaApprovalOutcome") ?? "ok"
+    }
+
+    private static var approvalExpired: Set<Int> {
+        Set((UserDefaults.standard.string(forKey: "novaApprovalExpired") ?? "")
+            .split(separator: ",").compactMap { Int($0) })
+    }
+
+    // The calls the fixtures received, for the UI tests ("approve 14")
+    static var approvalCalls: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return approvalLog
+    }
+
+    private static func approvalRoute(method: String, id: Int, action: String?, body: Data) -> FixtureAnswer? {
+        guard approvalSeeds.contains(id) else {
+            return json(["detail": "No such request."], status: 404)
+        }
+        lock.lock(); defer { lock.unlock() }
+        let outcome = approvalOutcome
+
+        if method == "GET", action == nil {
+            if outcome == "timeoutLost" && approvalStatus[id] != nil {
+                return FixtureAnswer(body: Data(), failure: .timedOut, delay: 1)
+            }
+            // The Mac reports back on the first read after an approve
+            if approvalStatus[id] == "approved" {
+                approvalStatus[id] = "done"
+                approvalResult[id] = id == 10 || id == 11 ? "Done in Evallo, just now"
+                                                         : "Sent from your Mac, just now"
+            }
+            // A read back after a timeout takes its time, so the card is seen saying Checking
+            var answer = json(approvalObject(id))
+            if outcome == "timeout" || outcome == "timeoutLost" { answer.delay = 1.5 }
+            return answer
+        }
+        guard method == "POST", let action, ["approve", "skip", "choose"].contains(action) else { return nil }
+
+        approvalLog.append("\(action) \(id)")
+        if (approvalStatus[id] ?? "pending") != "pending" {
+            return json(["detail": "This request was already decided."], status: 409)
+        }
+        if action != "skip" {
+            if approvalExpired.contains(id) {
+                return json(["detail": "This request has expired."], status: 410)
+            }
+            if outcome == "reject" {
+                return json(["detail": "The Mac already handled this request."], status: 409)
+            }
+        }
+        if action == "choose" {
+            let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            let choice = (object?["choice"] as? String) ?? ""
+            approvalChoice[id] = choice
+            approvalStatus[id] = "done"
+            approvalResult[id] = "Marked \(choice) in Evallo, just now"
+        } else {
+            approvalStatus[id] = action == "skip" ? "skipped" : "approved"
+        }
+        if outcome == "timeout" || outcome == "timeoutLost", action != "skip" {
+            return FixtureAnswer(body: Data(), failure: .timedOut, delay: 0.3)
+        }
+        var answer = action == "choose" ? json(approvalObject(id)) : json(["status": approvalStatus[id] ?? ""])
+        // -novaApprovalDelay 1.5: an approve answers that many seconds late, so a Send all takes
+        // long enough for a tap to land while it runs
+        if action == "approve" {
+            answer.delay = UserDefaults.standard.string(forKey: "novaApprovalDelay").flatMap(Double.init) ?? 0
+        }
+        return answer
+    }
+
+    // Memory state the routes change: a decided pending memory, one deleted, a pair kept apart
+    nonisolated(unsafe) private static var memoryDecided: Set<Int> = []
+    nonisolated(unsafe) private static var memoryDeleted: Set<Int> = []
+    nonisolated(unsafe) private static var memoryDismissed = false
+
+    // Three categories (tutoring, health, school) and one memory with none, so the chips show;
+    // id 7 reads like id 1, which makes the possible duplicate pair
+    private static let memorySeeds: [(id: Int, content: String, category: String?)] = [
+        (1, "Alex prefers evening sessions", "tutoring"),
+        (2, "Jordan is studying for a chemistry quiz", "tutoring"),
+        (3, "Lethanial lifts on Monday, Wednesday and Saturday", "health"),
+        (4, "Sam is moving to the next unit in two weeks", "tutoring"),
+        (5, "Linear algebra exam is on Monday evening", "school"),
+        (6, "Likes oat milk in coffee", nil),
+        (7, "Alex likes his tutoring sessions in the evening", "tutoring"),
+    ]
+
+    private static func memoryContent(_ id: Int) -> String {
+        memorySeeds.first { $0.id == id }?.content ?? "A memory"
+    }
+
+    // The one memory waiting on a Keep or Discard
+    private static var pendingMemory: [String: Any] {
+        ["id": 9, "content": "Jordan has a chemistry quiz on Friday",
+         "category": "school", "source": "chat", "confidence": "medium"]
     }
 
     private static func memories() -> [[String: Any]] {
-        [["id": 1, "content": "Alex prefers evening sessions", "category": "tutoring",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 2, "content": "Jordan is studying for a chemistry quiz", "category": "tutoring",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 3, "content": "Lethanial lifts on Monday, Wednesday and Saturday", "category": "health",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 4, "content": "Sam is moving to the next unit in two weeks", "category": "tutoring",
-          "source": "chat", "confidence": "medium", "status": "active"]]
+        lock.lock(); defer { lock.unlock() }
+        var known = memorySeeds.filter { !memoryDeleted.contains($0.id) }.map { seed -> [String: Any] in
+            var row: [String: Any] = ["id": seed.id, "content": seed.content, "source": "chat",
+                                      "confidence": seed.id == 4 ? "medium" : "high", "status": "active"]
+            if let category = seed.category { row["category"] = category }
+            return row
+        }
+        if memoryDecided.contains(9), !memoryDeleted.contains(9) {
+            var kept = pendingMemory
+            kept["status"] = "active"
+            known.append(kept)
+        }
+        return known
     }
 
     private static func reminders() -> [[String: Any]] {
@@ -467,6 +690,25 @@ nonisolated enum FixtureData {
             timed("e6", "MILES", "Study block", day: 2, hour: 13, minutes: 90, editable: true),
             timed("e7", "Tutoring", "Session with Sam", day: 4, hour: 15, minutes: 60, editable: false),
         ]
+    }
+}
+
+extension ApprovalEngine {
+    // -novaDecide "14:approve,13:skip,11:Completed": decides those fixture requests at launch, so
+    // a screenshot can show Earlier and the settled states without tapping
+    func decideIfAsked() async {
+        guard NovaFixtures.isActive, let spec = UserDefaults.standard.string(forKey: "novaDecide") else { return }
+        for _ in 0..<50 where pending.value == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for item in spec.split(separator: ",") {
+            let pair = item.split(separator: ":").map(String.init)
+            guard pair.count == 2, let id = Int(pair[0]), let request = waiting.first(where: { $0.id == id })
+            else { continue }
+            switch pair[1] {
+            case "approve": await decide(request, .approve)
+            case "skip": await decide(request, .skip)
+            default: await decide(request, .choose(pair[1]))
+            }
+        }
     }
 }
 #endif

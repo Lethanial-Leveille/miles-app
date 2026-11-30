@@ -105,6 +105,15 @@ enum PushService {
     // follow up. The result is shown as a local notification, so he knows whether it went
     // through, and then the request itself is opened in Nova, not the home screen.
     static func decide(approvalID: Int, decision: ApprovalDecision) async {
+        // The same lock the in app engine uses: a request already being sent from a screen is not
+        // sent again from here, and the other way round
+        guard ApprovalLockBox.shared.acquire(approvalID) else {
+            await confirm("Already being sent in Nova. Open it to see the result.")
+            ApprovalRouter.shared.refresh()
+            PushRouter.shared.deliver(.openApproval(id: approvalID))
+            return
+        }
+        defer { ApprovalLockBox.shared.release(approvalID) }
         do {
             var message: String
             switch decision {
@@ -256,6 +265,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        // A push that arrives while the app is open may be a new request (or a decided one): the
+        // waiting list, and so the pinned card, is read again
+        await MainActor.run { ApprovalRouter.shared.refresh() }
+        return [.banner, .list, .sound]
     }
 }

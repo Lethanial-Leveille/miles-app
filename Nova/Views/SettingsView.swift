@@ -1,9 +1,15 @@
 import SwiftUI
 
+// Settings2: four groups, You, Nova, Connections and System, each a card of rows. Every row the
+// screen ever had is here, moved into the group it belongs to; the mockup's rows with nothing
+// behind them are hidden rather than invented (a voice choice, a city for weather, a calendar
+// count, Tutoring, Oura and Hevy, "backed up last night": gap 5.7). "Talk opens first" is local
+// only. No bedtime fields yet: that is a later backend phase.
 struct SettingsView: View {
     @EnvironmentObject var authManager: AuthManager
     @AppStorage("autoSendOnStop") private var autoSend = false
     @AppStorage(TalkHome.captionsKey) private var talkCaptions = true
+    @AppStorage(HomeShell.talkOpensFirstKey) private var talkOpensFirst = true
     @State private var systemStatus: SystemStatus?
     @State private var statusIsLoading = true
     @State private var statusError: String?
@@ -12,6 +18,10 @@ struct SettingsView: View {
     @State private var listSummary: (lists: Int, left: Int)?
     @State private var testPushDetail = "Check that the Pi can reach this phone"
     @State private var testPushIsSending = false
+    // A row's line says something went wrong: the warning symbol, in primary text
+    @State private var testPushFailed = false
+    @State private var homeFailed = false
+    @State private var healthFailed = false
     @State private var homeDetail = LocationService.statusLine()
     @State private var homeIsSetting = false
     @State private var healthDetail = HealthService.statusLine()
@@ -49,357 +59,158 @@ struct SettingsView: View {
         }
     }
 
+    // What the Pi's status row says: checking, the Pi's own word, or why it could not be read
+    private var statusDetail: String {
+        if statusIsLoading { return "Checking" }
+        if let statusError { return "Could not reach the Pi. \(statusError)" }
+        guard let status = systemStatus?.status else { return "Unknown" }
+        return ["ok", "online"].contains(status.lowercased()) ? "Online" : status.prefix(1).uppercased() + status.dropFirst()
+    }
+
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 0) {
-                    ScreenHeader(title: "Settings")
-
-                    sectionLabel("SYSTEM")
-                    systemStatusRow
-                    NavigationLink(value: ShellRoute.system) {
-                        navRow(icon: "cpu", label: "DIAGNOSTICS", detail: "Services, uptime, temperature, latency")
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    SectionLabel("You")
+                        .padding(.top, Theme.Space.gap / 2)
+                    CardGroup {
+                        MenuRowLabel(title: Greeting.name, detail: "Signed in", showsChevron: false)
+                        logoutRow
                     }
 
-                    sectionLabel("MEMORY BANK")
-                    NavigationLink(value: ShellRoute.memory) {
-                        navRow(icon: "brain", label: "MEMORIES", detail: memoriesDetail)
+                    SectionLabel("Nova")
+                        .padding(.top, Theme.Space.gap)
+                    CardGroup {
+                        toggleRow("Talk opens first", detail: "Open on Talk instead of Chat",
+                                  isOn: $talkOpensFirst, id: "settings.talkOpensFirst")
+                        toggleRow("Talk captions", detail: "Show Nova's reply as subtitles while she speaks",
+                                  isOn: $talkCaptions, id: "settings.talkCaptions")
+                        toggleRow("Auto-send on stop", detail: "Send transcript automatically when recording stops",
+                                  isOn: $autoSend, id: "settings.autoSend")
+                        testPushRow
+                        NavigationLink(value: ShellRoute.memory) {
+                            MenuRowLabel(title: "Memory", detail: memoriesDetail)
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        NavigationLink(value: ShellRoute.approvals) {
+                            MenuRowLabel(title: "Approvals",
+                                         detail: "Texts and Evallo edits the Mac will do only if you approve")
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        NavigationLink(value: ShellRoute.lists) {
+                            MenuRowLabel(title: "Lists", detail: listsDetail)
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        NavigationLink(value: ShellRoute.reminders) {
+                            MenuRowLabel(title: "Reminders and timers", detail: remindersDetail)
+                        }
+                        .buttonStyle(MenuRowStyle())
                     }
 
-                    sectionLabel("APPROVALS")
-                    NavigationLink(value: ShellRoute.approvals) {
-                        navRow(icon: "checkmark.shield", label: "WAITING ON YOU",
-                               detail: "Texts and Evallo edits the Mac will do only if you approve")
+                    SectionLabel("Connections")
+                        .padding(.top, Theme.Space.gap)
+                    CardGroup {
+                        NavigationLink(value: ShellRoute.calendar) {
+                            MenuRowLabel(title: "Your week", detail: "Every calendar, with edits on MILES")
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        homeRow
+                        healthRow
                     }
 
-                    sectionLabel("PLANNING")
-                    NavigationLink(value: ShellRoute.calendar) {
-                        navRow(icon: "calendar", label: "YOUR WEEK", detail: "Every calendar, with edits on MILES")
+                    SectionLabel("System")
+                        .padding(.top, Theme.Space.gap)
+                    CardGroup {
+                        Button {
+                            Task { await loadStatus() }
+                        } label: {
+                            MenuRowLabel(title: "Pi status", detail: statusDetail,
+                                         detailFailed: statusError != nil, showsChevron: false)
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        .accessibilityHint("Checks again")
+                        NavigationLink(value: ShellRoute.system) {
+                            MenuRowLabel(title: "Diagnostics", detail: "Services, uptime, temperature, latency")
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        MenuRowLabel(title: "Nova", detail: "Version \(appVersion), the M.I.L.E.S. interface",
+                                     showsChevron: false)
                     }
-                    NavigationLink(value: ShellRoute.reminders) {
-                        navRow(icon: "timer", label: "REMINDERS AND TIMERS", detail: remindersDetail)
-                    }
-                    NavigationLink(value: ShellRoute.lists) {
-                        navRow(icon: "checklist", label: "LISTS", detail: listsDetail)
-                    }
-
-                    sectionLabel("NOTIFICATIONS")
-                    testPushRow
-
-                    sectionLabel("PRESENCE")
-                    homeRow
-
-                    sectionLabel("HEALTH")
-                    healthRow
-
-                    sectionLabel("VOICE")
-                    autoSendRow
-                    talkCaptionsRow
-
-                    sectionLabel("ACCOUNT")
-                    logoutRow
-
-                    sectionLabel("ABOUT")
-                    infoRow(icon: "app.badge", label: "NOVA", detail: "v\(appVersion)  M.I.L.E.S. Interface")
                 }
-                .padding(.bottom, 32)
-                // onAppear rather than task, so the count updates after returning from Memory Bank
+                .padding(.horizontal, Theme.Space.margin)
+                // onAppear rather than task, so the counts update after returning from Memory
                 .onAppear {
                     Task { await loadPendingMemoryCount() }
                     Task { await loadReminderCount() }
                     Task { await loadPlanningCounts() }
                     // The last crossing may have changed while another screen was up
-                    if !homeIsSetting { homeDetail = LocationService.statusLine() }
+                    if !homeIsSetting { homeDetail = LocationService.statusLine(); homeFailed = false }
                 }
             }
+            .novaScrollEdgeFade()
+            .novaHeaderBar { ScreenHeader(title: "Settings", padded: false) }
         }
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await loadStatus() }
     }
 
-    // MARK: Row pieces
+    // MARK: Rows
 
-    // Every row's icon sits in a thin ring, the shape the whole app is drawn in. Cyan marks
-    // something you can use; grey is information only
-    private func ringIcon(_ systemName: String, color: Color) -> some View {
-        Image(systemName: systemName)
-            .novaFont(13)
-            .foregroundColor(color)
-            .frame(width: 32, height: 32)
-            .overlay(Circle().stroke(color.opacity(0.45), lineWidth: 1))
-    }
-
-    // Rows sit straight on black and are told apart by a hairline, not by boxes. It starts under
-    // the text, past the icon, the way the system's own lists do
-    private var rowDivider: some View {
-        Rectangle()
-            .frame(height: 1)
-            .foregroundColor(Theme.textMuted.opacity(0.14))
-            .padding(.leading, 66)
-    }
-
-    // MARK: Section label
-
-    private func sectionLabel(_ title: String) -> some View {
-        HStack {
-            Text(title)
-                .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
-                .tracking(3)
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 28)
-        .padding(.bottom, 6)
-    }
-
-    // MARK: System status
-
-    private var systemStatusRow: some View {
-        HStack(spacing: 14) {
-            ringIcon("antenna.radiowaves.left.and.right", color: Theme.accent)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("SYSTEM STATUS")
-                    .novaFont(12, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-
-                if statusIsLoading {
-                    Text("CONNECTING...")
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                } else if let err = statusError {
-                    Text(err)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.alert)
-                        .lineLimit(1)
-                } else if let s = systemStatus {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .frame(width: 6, height: 6)
-                            .foregroundColor(Theme.accent)
-                            .shadow(color: Theme.accentGlow, radius: 4)
-                        Text(s.status.uppercased())
-                            .novaFont(10, design: .monospaced)
-                            .foregroundColor(Theme.accent)
-                    }
-                }
-            }
-
-            Spacer()
-
-            Button {
-                Task { await loadStatus() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .novaFont(13)
-                    .foregroundColor(Theme.textMuted)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { rowDivider }
-    }
-
-    // MARK: Nav row (chevron)
-
-    private func navRow(icon: String, label: String, detail: String) -> some View {
-        HStack(spacing: 14) {
-            ringIcon(icon, color: Theme.accent)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .novaFont(12, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
+    // A setting with a switch: the title and what it does, and the switch at the trailing edge
+    private func toggleRow(_ title: String, detail: String, isOn: Binding<Bool>, id: String) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .novaText(Theme.TypeSize.body)
+                    .foregroundStyle(Theme.textPrimary)
                 Text(detail)
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
             }
-            // A link's label centres wrapped lines by default; settings rows read from the leading edge
             .multilineTextAlignment(.leading)
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .novaFont(11, weight: .medium)
-                .foregroundColor(Theme.textMuted)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { rowDivider }
+        .tint(Theme.accent)
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .padding(.vertical, Theme.Space.buttonGap)
+        .frame(maxWidth: .infinity, minHeight: Theme.Rows.menu, alignment: .leading)
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
+        .accessibilityIdentifier(id)
     }
-
-    // MARK: Info row (no chevron, non-interactive)
-
-    private func infoRow(icon: String, label: String, detail: String) -> some View {
-        HStack(spacing: 14) {
-            ringIcon(icon, color: Theme.textMuted)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .novaFont(12, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-                Text(detail)
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-            }
-            // Same leading edge as the link rows above
-            .multilineTextAlignment(.leading)
-
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { rowDivider }
-    }
-
-    // MARK: Auto-send toggle
-
-    private var autoSendRow: some View {
-        HStack(spacing: 14) {
-            ringIcon("mic.fill", color: Theme.accent)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("AUTO-SEND ON STOP")
-                    .novaFont(12, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-                Text("Send transcript automatically when recording stops")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $autoSend)
-                .labelsHidden()
-                .tint(Theme.accent)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { rowDivider }
-    }
-
-    // Her reply as subtitles in Talk; off leaves only the bar
-    private var talkCaptionsRow: some View {
-        HStack(spacing: 14) {
-            ringIcon("captions.bubble", color: Theme.accent)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("TALK CAPTIONS")
-                    .novaFont(12, weight: .medium, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(1)
-                Text("Show Nova's reply as subtitles while she speaks")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-            }
-
-            Spacer()
-
-            Toggle("", isOn: $talkCaptions)
-                .labelsHidden()
-                .tint(Theme.accent)
-                .accessibilityLabel("Talk captions")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .overlay(alignment: .bottom) { rowDivider }
-    }
-
-    // MARK: Test notification
 
     private var testPushRow: some View {
         Button {
             Task { await sendTestPush() }
         } label: {
-            HStack(spacing: 14) {
-                ringIcon("bell.badge", color: Theme.accent)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("SEND TEST NOTIFICATION")
-                        .novaFont(12, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(1)
-                    Text(testPushDetail)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .multilineTextAlignment(.leading)
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .overlay(alignment: .bottom) { rowDivider }
+            MenuRowLabel(title: "Send test notification", detail: testPushDetail,
+                         detailFailed: testPushFailed, showsChevron: false)
         }
+        .buttonStyle(MenuRowStyle())
         .disabled(testPushIsSending)
     }
-
-    // MARK: Home location
 
     private var homeRow: some View {
         Button {
             Task { await setHome() }
         } label: {
-            HStack(spacing: 14) {
-                ringIcon("house", color: Theme.accent)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("HOME")
-                        .novaFont(12, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(1)
-                    Text(homeDetail)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .multilineTextAlignment(.leading)
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .overlay(alignment: .bottom) { rowDivider }
+            MenuRowLabel(title: "Home", detail: homeDetail, detailFailed: homeFailed, showsChevron: false)
         }
+        .buttonStyle(MenuRowStyle())
         .disabled(homeIsSetting)
     }
-
-    // MARK: Apple Health
 
     private var healthRow: some View {
         Button {
             Task { await syncHealth() }
         } label: {
-            HStack(spacing: 14) {
-                ringIcon("heart.text.square", color: Theme.accent)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("APPLE HEALTH")
-                        .novaFont(12, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .tracking(1)
-                    Text(healthDetail)
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .multilineTextAlignment(.leading)
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .overlay(alignment: .bottom) { rowDivider }
+            MenuRowLabel(title: "Apple Health", detail: healthDetail, detailFailed: healthFailed,
+                         showsChevron: false)
         }
+        .buttonStyle(MenuRowStyle())
         .disabled(healthIsSyncing || !HealthService.isAvailable)
     }
-
-    // MARK: Logout
 
     private var logoutRow: some View {
         Button {
@@ -409,19 +220,9 @@ struct SettingsView: View {
                 authManager.logout()
             }
         } label: {
-            HStack(spacing: 14) {
-                ringIcon("rectangle.portrait.and.arrow.right", color: Theme.textMuted)
-
-                Text("LOG OUT")
-                    .novaFont(12, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textPrimary)
-                    .tracking(2)
-
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            MenuRowLabel(title: "Log out", showsChevron: false)
         }
+        .buttonStyle(MenuRowStyle())
     }
 
     // MARK: Data loading
@@ -439,23 +240,27 @@ struct SettingsView: View {
 
     private func setHome() async {
         homeIsSetting = true
-        homeDetail = "LOCATING..."
+        homeDetail = "Locating"
+        homeFailed = false
         defer { homeIsSetting = false }
         do {
             try await LocationService.setHomeHere()
             homeDetail = LocationService.statusLine()
         } catch {
             homeDetail = error.localizedDescription
+            homeFailed = true
         }
     }
 
     private func sendTestPush() async {
         testPushIsSending = true
-        testPushDetail = "SENDING..."
+        testPushDetail = "Sending"
+        testPushFailed = false
         defer { testPushIsSending = false }
 
         if await PushService.permissionDenied() {
             testPushDetail = "Notifications are off for Nova. Turn them on in iOS Settings."
+            testPushFailed = true
             return
         }
         do {
@@ -463,12 +268,14 @@ struct SettingsView: View {
             testPushDetail = "Sent to \(sent) \(sent == 1 ? "phone" : "phones"). It should arrive in a few seconds."
         } catch {
             testPushDetail = error.localizedDescription
+            testPushFailed = true
         }
     }
 
     private func syncHealth() async {
         healthIsSyncing = true
-        healthDetail = "SYNCING..."
+        healthDetail = "Syncing"
+        healthFailed = false
         defer { healthIsSyncing = false }
         do {
             // The first tap asks for access; later taps just sync
@@ -480,6 +287,7 @@ struct SettingsView: View {
             healthDetail = HealthService.statusLine()
         } catch {
             healthDetail = error.localizedDescription
+            healthFailed = true
         }
     }
 
@@ -503,9 +311,4 @@ struct SettingsView: View {
             pendingMemoryCount = pending.count
         }
     }
-}
-
-#Preview {
-    SettingsView()
-        .environmentObject(AuthManager())
 }

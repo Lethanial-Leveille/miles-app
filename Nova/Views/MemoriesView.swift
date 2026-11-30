@@ -1,80 +1,115 @@
 import SwiftUI
 
+// Memory2: search, "Nova noticed, keep it?" with Keep and Discard, topic chips, then the known
+// memories. Pending memories, possible duplicates and the editor all stay: a pending memory that
+// reads like a stored one shows it beside, and a pair of stored ones can be merged, kept both or
+// cut to one. The chips come from the categories that are present (none when fewer than two), and
+// a memory's caption is its category only, since the Pi stores no saved date.
+//
+// Each section keeps the four states of contract 7.5. The last result is held in the shell's
+// in memory cache, so a return visit shows it at once and refreshes quietly.
 struct MemoriesView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var memories:      [Memory] = []
-    @State private var pending:       [Memory] = []
-    @State private var pairs:         [MemoryPair] = []
-    @State private var total:         Int = 0
-    @State private var isLoading:     Bool = true
-    @State private var isLoadingMore: Bool = false
-    @State private var errorMessage:  String? = nil
-    @State private var actionError:   String? = nil
-    @State private var isAdding:      Bool = false
-    // The pending memory whose editor is open
-    @State private var editingPending: Memory? = nil
-    // The two memories whose merge editor is open
-    @State private var merging: MergeRequest? = nil
+    // Everything one read of the bank returns
+    struct Bank {
+        var memories: [Memory]
+        var total: Int
+        var pending: [Memory]
+        var pairs: [MemoryPair]
+    }
 
-    private let pageSize = 50
+    static let cacheKey = "memory"
+    private static let pageSize = 50
+
+    @EnvironmentObject private var cache: ScreenCache
+    @State private var isLoadingMore = false
+    @State private var actionError: String?
+    @State private var isAdding = false
+    // The pending memory whose editor is open
+    @State private var editingPending: Memory?
+    // The two memories whose merge editor is open
+    @State private var merging: MergeRequest?
+    @State private var topic: String?
+    @State private var query = ""
+    // A known memory asked to be deleted from its row's long press, until he confirms
+    @State private var deleting: Memory?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // Rows added or removed spring in; with Reduce Motion on they crossfade
+    private var listAnimation: Animation { reduceMotion ? Theme.Motion.crossfade : Theme.Motion.standard }
+    #if DEBUG
+    @State private var debugOpened = false
+    #endif
+
+    private var fetched: Fetched<Bank> { cache.fetched(Self.cacheKey, as: Bank.self) }
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                header
-
-                Rectangle()
-                    .frame(height: 1)
-                    .foregroundColor(Theme.textMuted.opacity(0.18))
-
-                if let actionError {
-                    Text(actionError)
-                        .novaFont(11, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    if let actionError {
+                        Button { self.actionError = nil } label: {
+                            NoticeLine(text: actionError)
+                                .frame(minHeight: Theme.Size.minTouch)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Dismisses this message")
+                    }
+                    content
                 }
-
-                if isLoading {
-                    Spacer()
-                    ProgressView().tint(Theme.accent)
-                    Spacer()
-                } else if let error = errorMessage {
-                    Spacer()
-                    Text(error)
-                        .novaFont(13, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .padding(24)
-                    Spacer()
-                } else if memories.isEmpty && pending.isEmpty {
-                    Spacer()
-                    Text("NO MEMORIES STORED")
-                        .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .tracking(3)
-                    Spacer()
-                } else {
-                    memoryList
+                .padding(.horizontal, Theme.Space.margin)
+                .animation(listAnimation, value: fetched.value?.pending.map(\.id))
+            }
+            .refreshable { await load() }
+            .novaScrollEdgeFade()
+            .novaHeaderBar {
+                ScreenHeader(title: "Memory", padded: false) {
+                    RoundIconButton("plus", accessibilityLabel: "Add memory", style: .glass) {
+                        isAdding = true
+                    }
+                    .disabled(fetched.value == nil)
                 }
             }
         }
-        .task { await load(showSpinner: true) }
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await load() }
+        #if DEBUG
+        // -novaStartScreen memorydetail opens the first memory, for the screenshots
+        .navigationDestination(isPresented: $debugOpened) {
+            if let first = fetched.value?.memories.first {
+                MemoryDetailView(memory: first) { await load() }
+            }
+        }
+        .onChange(of: fetched.value?.memories.count) { _, count in
+            if DebugLaunch.startScreen == "memorydetail", count != nil, !debugOpened { debugOpened = true }
+        }
+        #endif
+        .confirmationDialog("Delete this memory?", isPresented: Binding(get: { deleting != nil },
+                                                                         set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            // No destructive role: the system draws that in red, which this app never shows
+            Button("Delete") {
+                if let memory = deleting { delete(memory) }
+                deleting = nil
+            }
+            Button("Keep it", role: .cancel) { deleting = nil }
+        } message: {
+            Text("Nova forgets it. Its earlier wording goes with it.")
+        }
         .sheet(isPresented: $isAdding) {
-            MemoryEditor(title: "NEW MEMORY") { text in
+            MemoryEditor(title: "New memory") { text in
                 try await APIService.addMemory(content: text)
-                await load(showSpinner: false)
+                await load()
             }
             .presentationDetents([.medium, .large])
         }
         .sheet(item: $editingPending) { memory in
-            MemoryEditor(title: "EDIT MEMORY", initial: memory.content,
+            MemoryEditor(title: "Edit memory", initial: memory.content,
                          note: "Saving your wording also approves it.") { text in
                 _ = try await APIService.editMemory(id: memory.id, content: text)
-                await load(showSpinner: false)
+                await load()
             }
             .presentationDetents([.medium, .large])
         }
@@ -82,231 +117,284 @@ struct MemoriesView: View {
             MemoryEditor(title: request.title, initial: request.initial,
                          combine: { try await APIService.draftMerge(aID: request.keepID, bID: request.dropID) }) { text in
                 _ = try await APIService.mergeMemories(keepID: request.keepID, dropID: request.dropID, content: text)
-                await load(showSpinner: false)
+                await load()
             }
             .presentationDetents([.medium, .large])
         }
     }
 
-    private var header: some View {
-        HStack(spacing: Theme.Space.gap) {
-            RoundIconButton(.back, accessibilityLabel: "Back", style: .glass) { dismiss() }
+    // MARK: Content
 
-            Text("Memory")
-                .novaDisplay()
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button {
-                isAdding = true
-            } label: {
-                Image(systemName: "plus")
-                    .novaFont(14, weight: .semibold)
-                    .foregroundColor(Theme.accent)
-                    .frame(width: 30, height: 30)
+    @ViewBuilder
+    private var content: some View {
+        if let bank = fetched.value {
+            if fetched.refreshFailed {
+                NoticeLine(text: "Could not refresh")
+                    .transition(.opacity)
             }
-            .accessibilityLabel("Add memory")
-            .disabled(isLoading)
-
-            Text("\(total)")
-                .novaFont(11, design: .monospaced)
-                .foregroundColor(Theme.accent)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .overlay(
-                    Capsule()
-                        .stroke(Theme.accent.opacity(0.5), lineWidth: 1)
-                )
+            NovaSearchField(prompt: "Search what Nova knows", text: $query, identifier: "memory.search")
+                .padding(.top, Theme.Space.gap / 2)
+            if bank.memories.isEmpty && bank.pending.isEmpty {
+                EmptyLine(text: "No memories yet. Tell Nova something to remember, or add one with the plus button.")
+            }
+            if !bank.pending.isEmpty { pendingSection(bank.pending) }
+            if !bank.pairs.isEmpty { duplicatesSection(bank.pairs) }
+            knownSection(bank)
+        } else if let failure = fetched.failure {
+            SectionFailure(message: "Could not load your memories. \(failure)") {
+                Task { await retry() }
+            }
+        } else {
+            PlaceholderGroup()
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
-    private var memoryList: some View {
-        List {
-            if !pending.isEmpty {
-                Section {
-                    ForEach(pending) { memory in
-                        Group {
-                            if let stored = memory.similarTo {
-                                PendingSimilarRow(
-                                    memory: memory,
-                                    stored: stored,
-                                    onReplace: {
-                                        merging = MergeRequest(keepID: stored.id, dropID: memory.id,
-                                                               title: "REPLACE MEMORY", initial: memory.content)
-                                    },
-                                    onKeepBoth: { keepBoth(memory, stored: stored) },
-                                    onDiscard: { reject(memory) }
-                                )
-                            } else {
-                                PendingRow(
-                                    memory: memory,
-                                    onApprove: { approve(memory) },
-                                    onReject: { reject(memory) }
-                                )
-                            }
-                        }
-                        .listRowBackground(Theme.background)
-                        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
-                        // Nova's guess is often almost right; fixing the wording is quicker than
-                        // rejecting it and adding a new one
-                        .swipeActions(edge: .leading) {
-                            Button {
-                                editingPending = memory
-                            } label: {
-                                Label("Edit", systemImage: "pencil")
-                            }
-                            .tint(Theme.accent)
-                        }
+    // MARK: Pending
+
+    private func pendingSection(_ pending: [Memory]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            SectionLabel("Nova noticed, keep it?", tint: Theme.accent)
+                .padding(.top, Theme.Space.gap / 2)
+            VStack(spacing: 0) {
+                ForEach(Array(pending.enumerated()), id: \.element.id) { index, memory in
+                    if index > 0 {
+                        Rectangle().fill(Theme.hairline).frame(height: Theme.Size.hairline)
+                            .padding(.horizontal, Theme.Rows.separatorInset)
                     }
-                } header: {
-                    sectionHeader("AWAITING APPROVAL", count: pending.count)
+                    pendingRow(memory)
+                        .transition(.opacity)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .background(Theme.approvalBackground,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(Theme.approvalBorder, lineWidth: Theme.Size.hairline)
+            }
+        }
+    }
 
-            if !pairs.isEmpty {
-                Section {
-                    ForEach(pairs) { pair in
-                        DuplicatePairCard(
-                            pair: pair,
-                            onMerge: {
-                                // Opens empty so the editor drafts straight away
-                                merging = MergeRequest(keepID: pair.a.id, dropID: pair.b.id,
-                                                       title: "MERGE MEMORIES", initial: "")
-                            },
-                            onKeepBoth: { keepBoth(pair) },
-                            onKeepOne: { kept in keepOne(kept, of: pair) }
-                        )
-                        .listRowBackground(Theme.background)
-                        .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
-                    }
-                } header: {
-                    sectionHeader("POSSIBLE DUPLICATES", count: pairs.count)
+    private func pendingRow(_ memory: Memory) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.buttonGap) {
+            Text(memory.content)
+                .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let caption = MemoryTopics.caption(for: memory) {
+                Text(MemoryTopics.display(caption))
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+            }
+            if let stored = memory.similarTo {
+                MemoryQuote(label: "Already stored", content: stored.content)
+                PillButton("Replace it", kind: .secondary) {
+                    merging = MergeRequest(keepID: stored.id, dropID: memory.id,
+                                           title: "Replace memory", initial: memory.content)
+                }
+                .accessibilityIdentifier("memory.replace.\(memory.id)")
+                PillButtonPair {
+                    PillButton("Keep both") { keepBoth(memory, stored: stored) }
+                        .accessibilityIdentifier("memory.keepBoth.\(memory.id)")
+                } second: {
+                    PillButton("Discard", kind: .secondary) { reject(memory) }
+                        .accessibilityIdentifier("memory.discard.\(memory.id)")
+                }
+            } else {
+                PillButtonPair {
+                    PillButton("Keep") { approve(memory) }
+                        .accessibilityIdentifier("memory.keep.\(memory.id)")
+                } second: {
+                    PillButton("Discard", kind: .secondary) { reject(memory) }
+                        .accessibilityIdentifier("memory.discard.\(memory.id)")
                 }
             }
+            // Nova's guess is often almost right; fixing the wording is quicker than rejecting
+            // it and adding a new one. This was a swipe on the old list.
+            Button { editingPending = memory } label: {
+                Text("Change the wording")
+                    .novaText(Theme.TypeSize.control)
+                    .foregroundStyle(Theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("memory.edit.\(memory.id)")
+        }
+        .padding(.horizontal, Theme.Space.cardPadding)
+        .padding(.vertical, Theme.Space.gap)
+    }
 
-            Section {
-                ForEach(memories) { memory in
+    // MARK: Duplicates
+
+    private func duplicatesSection(_ pairs: [MemoryPair]) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            SectionLabel("Possible duplicates")
+                .padding(.top, Theme.Space.gap / 2)
+            ForEach(pairs) { pair in
+                DuplicatePairCard(
+                    pair: pair,
+                    onMerge: {
+                        // Opens empty so the editor drafts straight away
+                        merging = MergeRequest(keepID: pair.a.id, dropID: pair.b.id,
+                                               title: "Merge memories", initial: "")
+                    },
+                    onKeepBoth: { keepBoth(pair) },
+                    onKeepOne: { kept in keepOne(kept, of: pair) }
+                )
+                .transition(.opacity)
+            }
+        }
+    }
+
+    // MARK: Known memories
+
+    @ViewBuilder
+    private func knownSection(_ bank: Bank) -> some View {
+        let chips = MemoryTopics.chips(for: bank.memories)
+        let selected = MemoryTopics.effective(topic, chips: chips)
+        let shown = MemoryTopics.apply(bank.memories, topic: selected, query: query)
+
+        if !chips.isEmpty {
+            TopicChips(topics: chips, selection: $topic)
+                .padding(.top, Theme.Space.gap / 2)
+        }
+
+        if shown.isEmpty {
+            if !bank.memories.isEmpty {
+                // More may still match on pages not loaded yet, so say what was searched
+                let moreToLoad = bank.memories.count < bank.total
+                EmptyLine(text: moreToLoad
+                          ? "None of the \(bank.memories.count) loaded memories match."
+                          : emptyFilterWords(selected: selected))
+                if moreToLoad {
+                    CardGroup {
+                        Button { Task { await loadMore() } } label: {
+                            MenuRowLabel(title: isLoadingMore ? "Loading" : "Show more", showsChevron: false)
+                        }
+                        .buttonStyle(MenuRowStyle())
+                        .disabled(isLoadingMore)
+                    }
+                }
+            }
+        } else {
+            CardGroup {
+                ForEach(shown) { memory in
                     NavigationLink {
-                        MemoryDetailView(memory: memory) { await load(showSpinner: false) }
+                        MemoryDetailView(memory: memory) { await load() }
                     } label: {
-                        MemoryRow(memory: memory)
+                        MenuRowLabel(title: memory.content,
+                                     detail: MemoryTopics.caption(for: memory).map(MemoryTopics.display))
                     }
-                    .listRowBackground(Theme.background)
-                    .listRowSeparatorTint(Theme.textMuted.opacity(0.14))
+                    .buttonStyle(MenuRowStyle())
+                    .contextMenu {
+                        Button { deleting = memory } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                     .onAppear {
-                        if memory.id == memories.last?.id {
+                        if selected == nil, query.isEmpty, memory.id == bank.memories.last?.id {
                             Task { await loadMore() }
                         }
                     }
+                    .accessibilityIdentifier("memory.row.\(memory.id)")
+                    .transition(.opacity)
                 }
-                .onDelete(perform: deleteMemories)
-
-                if isLoadingMore {
-                    ProgressView()
-                        .tint(Theme.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                if bank.memories.count < bank.total {
+                    Button { Task { await loadMore() } } label: {
+                        MenuRowLabel(title: isLoadingMore ? "Loading" : "Show more", showsChevron: false)
+                    }
+                    .buttonStyle(MenuRowStyle())
+                    .disabled(isLoadingMore)
                 }
-            } header: {
-                sectionHeader("ACTIVE", count: total)
+            }
+            .animation(listAnimation, value: shown.map(\.id))
+            if selected != nil || !query.isEmpty, shown.count < bank.memories.count {
+                Text("\(shown.count) of \(bank.memories.count) loaded memories match")
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .refreshable { await load(showSpinner: false) }
     }
 
-    private func sectionHeader(_ title: String, count: Int) -> some View {
-        HStack {
-            Text(title)
-                .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
-                .tracking(3)
-            Spacer()
-            Text("\(count)")
-                .novaFont(9, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
+    private func emptyFilterWords(selected: String?) -> String {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty, let selected {
+            return "No \(MemoryTopics.display(selected).lowercased()) memory matches \"\(words)\"."
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity)
-        .background(Theme.background)
-        .listRowInsets(EdgeInsets())
+        if !words.isEmpty { return "No memory matches \"\(words)\"." }
+        if let selected { return "No memory is filed under \(MemoryTopics.display(selected))." }
+        return "No memories to show."
     }
 
     // MARK: Data loading
 
-    private func load(showSpinner: Bool) async {
-        if showSpinner { isLoading = true }
-        errorMessage = nil
-        do {
-            async let page   = APIService.fetchMemories(limit: pageSize, offset: 0)
-            async let queued = APIService.fetchPendingMemories()
-            // Only suggestions, so a failure here hides the section instead of the whole bank
-            async let similar = try? APIService.fetchSimilarMemories()
-            let (firstPage, pendingRows) = try await (page, queued)
-            memories = firstPage.memories
-            total    = firstPage.total
-            pending  = pendingRows
-            pairs    = await similar ?? []
-        } catch {
-            // A background reload (pull to refresh, or after an action) keeps the list on
-            // screen and reports above it rather than replacing everything with an error
-            if showSpinner {
-                errorMessage = error.localizedDescription
-            } else {
-                actionError = error.localizedDescription
-            }
-        }
-        isLoading = false
+    private func readBank() async throws -> Bank {
+        async let page = APIService.fetchMemories(limit: Self.pageSize, offset: 0)
+        async let queued = APIService.fetchPendingMemories()
+        // Only suggestions, so a failure here hides the section instead of the whole bank
+        async let similar = try? APIService.fetchSimilarMemories()
+        let (firstPage, pendingRows) = try await (page, queued)
+        return Bank(memories: firstPage.memories, total: firstPage.total,
+                    pending: pendingRows, pairs: await similar ?? [])
+    }
+
+    private func load() async {
+        await cache.load(Self.cacheKey, as: Bank.self) { try await readBank() }
+    }
+
+    private func retry() async {
+        await cache.retry(Self.cacheKey, as: Bank.self) { try await readBank() }
     }
 
     private func loadMore() async {
-        guard !isLoadingMore && memories.count < total else { return }
+        guard !isLoadingMore, let bank = fetched.value, bank.memories.count < bank.total else { return }
         isLoadingMore = true
+        defer { isLoadingMore = false }
         do {
-            let page = try await APIService.fetchMemories(limit: pageSize, offset: memories.count)
-            // An approval between pages shifts every later offset by one, so skip ids already shown
-            let shown = Set(memories.map(\.id))
-            memories.append(contentsOf: page.memories.filter { !shown.contains($0.id) })
-            // An empty page means the count moved under us; trust what is loaded so paging stops
-            total = page.memories.isEmpty ? memories.count : page.total
+            let page = try await APIService.fetchMemories(limit: Self.pageSize, offset: bank.memories.count)
+            cache.update(Self.cacheKey, as: Bank.self) { bank in
+                // An approval between pages shifts every later offset by one, so skip ids already shown
+                let shown = Set(bank.memories.map(\.id))
+                bank.memories.append(contentsOf: page.memories.filter { !shown.contains($0.id) })
+                // An empty page means the count moved under us; trust what is loaded so paging stops
+                bank.total = page.memories.isEmpty ? bank.memories.count : page.total
+            }
         } catch {
-            actionError = error.localizedDescription
+            actionError = "Could not load more. \(error.localizedDescription)"
         }
-        isLoadingMore = false
     }
 
     // MARK: Actions
 
+    private func removePending(_ memory: Memory) {
+        cache.update(Self.cacheKey, as: Bank.self) { $0.pending.removeAll { $0.id == memory.id } }
+    }
+
     private func approve(_ memory: Memory) {
         actionError = nil
-        pending.removeAll { $0.id == memory.id }
+        removePending(memory)
         Task {
             do {
                 try await APIService.approveMemory(id: memory.id)
             } catch {
-                actionError = "Could not approve: \(error.localizedDescription)"
+                actionError = "Could not keep it. \(error.localizedDescription)"
             }
-            // Reload either way: success moves the row into the active list, failure puts it back
-            await load(showSpinner: false)
+            // Reload either way: success moves the row into the known list, failure puts it back
+            await load()
         }
     }
 
     private func reject(_ memory: Memory) {
         actionError = nil
-        pending.removeAll { $0.id == memory.id }
+        removePending(memory)
         Task {
             do {
                 try await APIService.deleteMemory(id: memory.id)
             } catch {
-                actionError = "Could not reject: \(error.localizedDescription)"
-                await load(showSpinner: false)
+                actionError = "Could not discard it. \(error.localizedDescription)"
+                await load()
             }
         }
     }
@@ -315,162 +403,68 @@ struct MemoriesView: View {
     // duplicate of the one it was judged against
     private func keepBoth(_ memory: Memory, stored: MemoryRef) {
         actionError = nil
-        pending.removeAll { $0.id == memory.id }
+        removePending(memory)
         Task {
             do {
                 try await APIService.dismissSimilar(aID: stored.id, bID: memory.id)
                 try await APIService.approveMemory(id: memory.id)
             } catch {
-                actionError = "Could not keep both: \(error.localizedDescription)"
+                actionError = "Could not keep both. \(error.localizedDescription)"
             }
-            await load(showSpinner: false)
+            await load()
         }
     }
 
     private func keepBoth(_ pair: MemoryPair) {
         actionError = nil
-        pairs.removeAll { $0.id == pair.id }
+        cache.update(Self.cacheKey, as: Bank.self) { $0.pairs.removeAll { $0.id == pair.id } }
         Task {
             do {
                 try await APIService.dismissSimilar(aID: pair.a.id, bID: pair.b.id)
             } catch {
-                actionError = "Could not keep both: \(error.localizedDescription)"
+                actionError = "Could not keep both. \(error.localizedDescription)"
             }
-            await load(showSpinner: false)
+            await load()
         }
     }
 
     private func keepOne(_ kept: MemoryRef, of pair: MemoryPair) {
         actionError = nil
         let other = kept.id == pair.a.id ? pair.b : pair.a
-        pairs.removeAll { $0.id == pair.id }
+        cache.update(Self.cacheKey, as: Bank.self) { $0.pairs.removeAll { $0.id == pair.id } }
         Task {
             do {
                 try await APIService.deleteMemory(id: other.id)
             } catch {
-                actionError = "Could not delete: \(error.localizedDescription)"
+                actionError = "Could not delete it. \(error.localizedDescription)"
             }
             // Reload either way: one memory can sit in several pairs, and those went with it
-            await load(showSpinner: false)
+            await load()
         }
     }
 
-    private func deleteMemories(at offsets: IndexSet) {
+    private func delete(_ memory: Memory) {
         actionError = nil
-        let toDelete = offsets.map { memories[$0] }
-        memories.remove(atOffsets: offsets)
-        total -= toDelete.count
+        cache.update(Self.cacheKey, as: Bank.self) { bank in
+            bank.memories.removeAll { $0.id == memory.id }
+            bank.total = max(bank.total - 1, bank.memories.count)
+        }
         Task {
-            for memory in toDelete {
-                do {
-                    try await APIService.deleteMemory(id: memory.id)
-                } catch {
-                    // The list already dropped the row, so reload rather than show something false
-                    actionError = "Could not delete: \(error.localizedDescription)"
-                    await load(showSpinner: false)
-                    return
-                }
+            do {
+                try await APIService.deleteMemory(id: memory.id)
+            } catch {
+                // The list already dropped the row, so reload rather than show something false
+                actionError = "Could not delete it. \(error.localizedDescription)"
             }
+            await load()
         }
     }
 }
 
-// MARK: Rows
+// MARK: Pieces
 
-private struct MemoryRow: View {
-    let memory: Memory
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(memory.content)
-                .novaFont(14)
-                .foregroundColor(Theme.textPrimary)
-                .lineLimit(3)
-
-            MemoryDetails(memory: memory)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-private struct PendingRow: View {
-    let memory: Memory
-    let onApprove: () -> Void
-    let onReject: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(memory.content)
-                    .novaFont(14)
-                    .foregroundColor(Theme.textPrimary)
-
-                MemoryDetails(memory: memory)
-            }
-
-            Spacer(minLength: 4)
-
-            // Borderless, or a tap anywhere on the row would fire both buttons
-            Button(action: onReject) {
-                Image(systemName: "xmark")
-                    .novaFont(13, weight: .semibold)
-                    .foregroundColor(Theme.textMuted)
-                    .frame(width: 34, height: 34)
-                    .overlay(
-                        Circle()
-                            .stroke(Theme.textMuted.opacity(0.5), lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Reject memory")
-
-            Button(action: onApprove) {
-                Image(systemName: "checkmark")
-                    .novaFont(13, weight: .bold)
-                    .foregroundColor(Theme.onAccent)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.accent)
-                    .clipShape(Circle())
-                    .shadow(color: Theme.accentGlow, radius: 6)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Approve memory")
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-// A pending memory close to one already stored. Approving it blindly would store the same
-// fact twice, so the stored one is shown and the choice is about the pair.
-private struct PendingSimilarRow: View {
-    let memory: Memory
-    let stored: MemoryRef
-    let onReplace: () -> Void
-    let onKeepBoth: () -> Void
-    let onDiscard: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(memory.content)
-                .novaFont(14)
-                .foregroundColor(Theme.textPrimary)
-
-            MemoryDetails(memory: memory)
-
-            MemoryQuote(label: "ALREADY STORED", content: stored.content)
-
-            HStack(spacing: 8) {
-                CardButton(title: "REPLACE IT", action: onReplace)
-                CardButton(title: "KEEP BOTH", action: onKeepBoth)
-                CardButton(title: "DISCARD", quiet: true, action: onDiscard)
-            }
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-// Two stored memories that may say the same thing. Both texts are shown whole, since
-// reading them is the entire decision.
+// Two stored memories that may say the same thing. Both texts are shown whole, since reading
+// them is the entire decision.
 private struct DuplicatePairCard: View {
     let pair: MemoryPair
     let onMerge: () -> Void
@@ -481,50 +475,46 @@ private struct DuplicatePairCard: View {
     @State private var choosing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            side(pair.a, label: "OLDER")
-            side(pair.b, label: "NEWER")
+        Card {
+            VStack(alignment: .leading, spacing: Theme.Space.buttonGap) {
+                side(pair.a, label: "Older")
+                side(pair.b, label: "Newer")
 
-            if choosing {
-                HStack {
-                    Text("TAP THE ONE TO KEEP")
-                        .novaFont(10, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.accent)
-                        .tracking(2)
-                    Spacer()
-                    Button("CANCEL") { choosing = false }
-                        .novaFont(10, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .buttonStyle(.borderless)
-                }
-            } else {
-                // Keep both is the most common answer, so it sits beside Merge at the same size
-                HStack(spacing: 8) {
-                    CardButton(title: "MERGE", action: onMerge)
-                    CardButton(title: "KEEP BOTH", action: onKeepBoth)
-                    CardButton(title: "KEEP ONE", quiet: true) { choosing = true }
+                if choosing {
+                    NoticeLine(text: "Tap the one to keep. The other is deleted.")
+                    PillButton("Cancel", kind: .secondary) { choosing = false }
+                        .accessibilityIdentifier("memory.pair.cancel")
+                } else {
+                    // Keep both is the most common answer, so it sits beside Merge at the same size
+                    PillButtonPair {
+                        PillButton("Merge", action: onMerge)
+                            .accessibilityIdentifier("memory.pair.merge")
+                    } second: {
+                        PillButton("Keep both", kind: .secondary, action: onKeepBoth)
+                            .accessibilityIdentifier("memory.pair.keepBoth")
+                    }
+                    PillButton("Keep one", kind: .secondary) { choosing = true }
+                        .accessibilityIdentifier("memory.pair.keepOne")
                 }
             }
         }
-        .padding(.vertical, 6)
     }
 
     @ViewBuilder
     private func side(_ memory: MemoryRef, label: String) -> some View {
         if choosing {
-            Button {
-                onKeepOne(memory)
-            } label: {
-                MemoryQuote(label: "KEEP \(label)", content: memory.content, highlighted: true)
+            Button { onKeepOne(memory) } label: {
+                MemoryQuote(label: "Keep the \(label.lowercased())", content: memory.content, highlighted: true)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("memory.pair.keep.\(memory.id)")
         } else {
             MemoryQuote(label: label, content: memory.content)
         }
     }
 }
 
-// A memory quoted inside a card, with a small label over it and a rule down its left edge
+// A memory quoted inside a card, with a small label over it
 private struct MemoryQuote: View {
     let label: String
     let content: String
@@ -533,74 +523,25 @@ private struct MemoryQuote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .novaFont(9, weight: .medium, design: .monospaced)
-                .foregroundColor(highlighted ? Theme.accent : Theme.textMuted)
-                .tracking(2)
+                .textCase(.uppercase)
+                .novaLabel()
+                .foregroundStyle(highlighted ? Theme.accent : Theme.textMuted)
             Text(content)
-                .novaFont(13)
-                .foregroundColor(Theme.textPrimary)
+                .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Theme.background.opacity(0.5))
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .frame(width: 2)
-                .foregroundColor(Theme.accent.opacity(highlighted ? 1 : 0.4))
+        .padding(Theme.Space.buttonGap + 2)
+        .frame(minHeight: Theme.Size.minTouch)
+        .background(Theme.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
+                .strokeBorder(highlighted ? Theme.accent : Color.clear, lineWidth: Theme.Size.hairline)
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Theme.accent.opacity(highlighted ? 0.6 : 0), lineWidth: 1)
-        )
-    }
-}
-
-// An outlined text button that shares a row evenly with its neighbours. Quiet is for the
-// one that removes something: grey, never red.
-private struct CardButton: View {
-    let title: String
-    var quiet = false
-    let action: () -> Void
-
-    var body: some View {
-        // Borderless, or a tap anywhere on the row would fire every button in it
-        Button(action: action) {
-            Text(title)
-                .novaFont(10, weight: .bold, design: .monospaced)
-                .foregroundColor(quiet ? Theme.textMuted : Theme.accent)
-                .tracking(1)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .overlay(
-                    Capsule()
-                        .stroke((quiet ? Theme.textMuted : Theme.accent).opacity(0.5), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.borderless)
-    }
-}
-
-// Category, source and confidence on one quiet line, skipping whichever are missing
-private struct MemoryDetails: View {
-    let memory: Memory
-
-    private var parts: [String] {
-        [memory.category, memory.source, memory.confidence.map { "\($0) confidence" }]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-    }
-
-    var body: some View {
-        if !parts.isEmpty {
-            Text(parts.joined(separator: "  ·  ").uppercased())
-                .novaFont(9, design: .monospaced)
-                .foregroundColor(Theme.textMuted)
-                .tracking(1)
-        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -613,8 +554,4 @@ private struct MergeRequest: Identifiable {
     let initial: String
 
     var id: String { "\(keepID)-\(dropID)" }
-}
-
-#Preview {
-    MemoriesView()
 }

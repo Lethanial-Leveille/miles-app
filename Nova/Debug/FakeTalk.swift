@@ -140,6 +140,7 @@ struct FakeTalkProbe: View {
                     + " mic=\(session.micIsOpen ? "open" : "closed")"
                     + " voice=\(session.voiceIsPlaying ? "playing" : "stopped")"
                     + " sent=\(sent.count)"
+                    + " calls=\(FixtureData.approvalCalls.count)"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
                     + " talkBodies=\(TalkHome.bodyCount) hit=\(recorder.lastOverlap.replacingOccurrences(of: " ", with: "_"))"
                     + " last=\(sent.last ?? "")"

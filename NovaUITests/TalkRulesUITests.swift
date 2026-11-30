@@ -12,9 +12,13 @@ final class TalkRulesUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(speech: String? = nil, extra: [String] = [], screen: String = "talk") {
+    // The Talk rules run with nothing waiting on him, so no pinned card sits in the Talk area; the
+    // card has its own tests (ApprovalsUITests), and one here that the bar never crosses its text
+    private func launch(speech: String? = nil, extra: [String] = [], screen: String = "talk",
+                        approvals: Bool = false) {
         app = XCUIApplication()
         var args = ["-novaFixtures", "-novaFakeTalk", "-novaTalkProbe", "-novaStartScreen", screen]
+        if !approvals { args.append("-novaFixturesNoApprovals") }
         if let speech { args += ["-novaFakeSpeech", speech] }
         app.launchArguments = args + extra
         app.launch()
@@ -215,8 +219,13 @@ final class TalkRulesUITests: XCTestCase {
         speakAndSend("Talk to me")
         waitFor("voice", "playing")
         var checks = 0
-        while value("phase") == "speaking" {
-            XCTAssertEqual(value("mic"), "closed", probe.label)
+        // One snapshot a turn: phase and mic come from the same read of the probe, so the phase
+        // ending between two reads (listening starts the moment her voice ends) is never taken for
+        // the mic being open while she speaks
+        while true {
+            let snapshot = read()
+            guard snapshot["phase"] == "speaking" else { break }
+            XCTAssertEqual(snapshot["mic"], "closed", "while speaking: \(snapshot)")
             checks += 1
             Thread.sleep(forTimeInterval: 0.1)
         }
@@ -361,6 +370,81 @@ final class TalkRulesUITests: XCTestCase {
     // the bar's frame never intersects a line of message text
     func testBarNeverCrossesReadableMessageText() {
         launch()
+        crossBothWays()
+    }
+
+    // The same, with the pinned card in Talk and in Chat: its text joins the frames checked
+    func testBarNeverCrossesTheApprovalCardText() {
+        launch(approvals: true)
+        XCTAssertTrue(app.descendants(matching: .any)["approval.card.14"].waitForExistence(timeout: 8),
+                      "the pinned card never showed")
+        crossBothWays()
+    }
+
+    // The card in its other states must fit the band held for it: after a refusal and after an
+    // unsure outcome, and at the largest text, the bar still never crosses its text
+    func testBarNeverCrossesARejectedCardText() {
+        launch(extra: ["-novaApprovalOutcome", "reject", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("The Mac already handled this request.")
+        crossBothWays()
+    }
+
+    func testBarNeverCrossesAnUnsureCardText() {
+        launch(extra: ["-novaApprovalOutcome", "timeoutLost", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("Not sure this went through", timeout: 15)
+        crossBothWays()
+    }
+
+    func testBarNeverCrossesTheCardTextAtTheLargestTextSize() {
+        launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+                       "-novaApprovalOutcome", "reject", "-novaDecide", "14:approve"], approvals: true)
+        waitForStatus("The Mac already handled this request.")
+        crossBothWays()
+    }
+
+    private func waitForStatus(_ words: String, timeout: TimeInterval = 10,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let status = app.descendants(matching: .any).matching(identifier: "approval.status.14").firstMatch
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if status.exists, status.label.contains(words) {
+                waitForThePinnedCardToSettle(file: file, line: line)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("the card never said \"\(words)\"", file: file, line: line)
+    }
+
+    // A decided card keeps its status for Theme.Decision.dwell (1.6 s), then the engine retires it
+    // and the next waiting request is pinned in its place, which changes the card's text and
+    // frame. The crossing must not start while that swap can still happen, or the frames it
+    // checks are the ones in transition (the failure seen once in a full run). So this waits on
+    // the card itself: its identifier, label and frame must all hold still for longer than the
+    // dwell. It waits on state and only measures how long the state has been unchanged.
+    private func waitForThePinnedCardToSettle(file: StaticString = #filePath, line: UInt = #line) {
+        let quiet: TimeInterval = 2.2
+        func snapshot() -> String {
+            let card = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'approval.card.'")).firstMatch
+            guard card.exists else { return "none" }
+            return "\(card.identifier)|\(card.label)|\(card.frame)"
+        }
+        var last = snapshot()
+        var since = Date()
+        let giveUp = Date().addingTimeInterval(20)
+        while Date().timeIntervalSince(since) < quiet {
+            if Date() > giveUp {
+                XCTFail("the pinned card never held still: \(last)", file: file, line: line)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = snapshot()
+            if now != last { last = now; since = Date() }
+        }
+    }
+
+    private func crossBothWays() {
         for _ in 0..<3 {
             app.buttons["Chat"].tap()
             Thread.sleep(forTimeInterval: 1.2)

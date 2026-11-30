@@ -4,8 +4,12 @@ import SwiftUI
 // screen under them, so the edge swipe follows the finger on all of them.
 enum ShellRoute: Hashable {
     case menu, today, calendar, system, approvals, memory, lists, reminders, sessions, settings, history
+    // The reminder drafts waiting on him, checked together (Batch2). Reached from Approvals.
+    case reminderReview
     // One day of the conversation log, by DaySection.key
     case day(Double)
+    // One session (the nightly review is one), pushed from Sessions
+    case session(Int)
 }
 
 // The root after login. No tabs: a glass header (Today, the Talk and Chat switch, Menu) over two
@@ -38,6 +42,10 @@ struct HomeShell: View {
     @StateObject private var tasks = TasksTabState()
     @StateObject private var schedule = ScheduleStore()
     @StateObject private var menu = MenuStore()
+    // The last result of Memory, Lists, Reminders, Sessions and Diagnostics, in memory only
+    @StateObject private var screens = ScreenCache()
+    // The one engine every approve, skip and answer goes through, from every screen
+    @StateObject private var approvals = ApprovalEngine()
 
     @State private var mode: Mode
     @State private var path: [ShellRoute]
@@ -120,7 +128,14 @@ struct HomeShell: View {
         .environmentObject(tasks)
         .environmentObject(schedule)
         .environmentObject(menu)
+        .environmentObject(screens)
+        .environmentObject(approvals)
+        .environment(\.approvalNav, ApprovalNav(openApprovals: { show(.approvals) },
+                                                openReview: { show(.reminderReview) }))
         .tint(Theme.accent)
+        // The only haptic for a decision: success on an Approve that went through, and on a Send
+        // all where every draft went
+        .sensoryFeedback(.success, trigger: approvals.successTick)
         #if DEBUG
         // Outside the stack, so the UI tests can read it with a screen pushed over Home
         .overlay(alignment: .bottomLeading) { FakeTalkProbe(session: talk) }
@@ -130,7 +145,10 @@ struct HomeShell: View {
         .sheet(item: push.presentedBinding) { shown in
             switch shown {
             case .approvals:
+                // The sheet closes before the review screen is pushed under it
                 ApprovalsView()
+                    .environment(\.approvalNav, ApprovalNav(openApprovals: {},
+                                                            openReview: { push.dismiss(); show(.reminderReview) }))
             case .error(let title, let detail, let approvalID):
                 let note = PushNote(title: title, detail: detail, approvalID: approvalID)
                 ErrorDetailView(note: note)
@@ -147,6 +165,15 @@ struct HomeShell: View {
             UIApplication.shared.isIdleTimerDisabled = phase != .ready
         }
         .task { await push.tabAppeared() }
+        // What is waiting on him is read when the shell comes up, when the app comes back, and
+        // when a turn finishes (Nova may have just asked for an approval)
+        .task { await approvals.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await approvals.refresh() } }
+        }
+        .onChange(of: chat.isResponding) { _, responding in
+            if !responding { Task { await approvals.refresh() } }
+        }
         .onDisappear {
             push.tabGone()
             // Logout or a 401 takes Home away mid turn: the mic and the voice go with it
@@ -160,6 +187,7 @@ struct HomeShell: View {
         .task(id: path) { await reportSwipeIfAsked() }
         .task { await driveSwitchIfAsked() }
         .task { await driveTalkIfAsked() }
+        .task { await approvals.decideIfAsked() }
         #endif
     }
 
@@ -325,13 +353,15 @@ struct HomeShell: View {
         case .calendar:  CalendarView()
         case .system:    SystemView()
         case .approvals: ApprovalsView()
-        case .memory:    MemoriesView()
+        case .reminderReview: ReminderReviewView()
+        case .memory:   MemoriesView()
         case .lists:     ListsView()
         case .reminders: RemindersView()
         case .sessions:  SessionsListView()
         case .settings:  SettingsView()
         case .history:   HistoryView()
         case .day(let key): DayLogView(key: key)
+        case .session(let id): SessionView(sessionID: id)
         }
     }
 
@@ -353,12 +383,19 @@ struct HomeShell: View {
         case "today":     return (fallback, [.today])
         case "calendar":  return (fallback, [.today, .calendar])
         case "approvals": return (fallback, [.menu, .approvals])
+        case "review":    return (fallback, [.menu, .approvals, .reminderReview])
         case "memory":    return (fallback, [.menu, .memory])
         case "lists":     return (fallback, [.menu, .lists])
         case "reminders": return (fallback, [.menu, .reminders])
         case "sessions":  return (fallback, [.menu, .sessions])
         case "settings":  return (fallback, [.menu, .settings])
         case "history":   return (fallback, [.menu, .history])
+        case "system":    return (fallback, [.menu, .settings, .system])
+        case "night":     return (fallback, [.menu, .sessions, .session(3)])
+        // memorydetail and listdetail open the first row of Memory and Lists (their own debug hook)
+        case "memorydetail": return (fallback, [.menu, .memory])
+        case "listdetail":   return (fallback, [.menu, .lists])
+        case "day":       return (fallback, [.menu, .day(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)])
         default:          return (fallback, [])
         }
     }

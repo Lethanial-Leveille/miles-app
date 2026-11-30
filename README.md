@@ -22,11 +22,15 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 - **One conversation across devices**: chat opens on the last 20 messages, including what was said out loud in the room, marked with a speaker icon.
 - **Face ID login that survives token expiry**, with 60 minute JWTs renewed quietly in the background.
 - **On device speech input** via SFSpeechRecognizer with auto stop after 2 seconds of silence.
-- **Memory Bank**: review memories Nova inferred on her own (approve or reject), add new ones, and edit them with the full wording history kept. Memories that read alike are offered as possible duplicates to merge, keep both, or keep one, and a pending memory close to a stored one shows it alongside.
+- **Memory Bank**: search, then "Nova noticed, keep it?" with Keep and Discard (and a way to change the wording first), topic chips built from the categories that exist (hidden when fewer than two), then the known memories with their category as the caption. Add new ones, and edit them with the full wording history kept. Memories that read alike are offered as possible duplicates to merge, keep both, or keep one, and a pending memory close to a stored one shows it alongside.
+- **Nightly review**: the conversation with Nova under a glass header with Close, and a live progress bar: done over all of today's task rows, the same ones Today shows. It follows a task ticked or unticked anywhere in the app at once, reloads when the app comes back, after each reply and when the Pi's day turns over at 4am, and says "No tasks today" or "Could not load today's tasks" instead of a bar when it has nothing to count.
+- **Settings** in four groups (You, Nova, Connections, System), every setting kept, including Talk opens first, Talk captions and Auto-send. Rows with nothing behind them are not drawn.
+- **Every list screen has four states**: a shaped placeholder on the first load, the data, its own words when empty, and a reason with Try again when it failed. A failed refresh keeps the data and adds a small "Could not refresh" line. The last result of each screen is held in memory only.
 - **Your week**: seven days of Google Calendar, with events on Nova's own calendar editable in place.
 - **Reminders and timers** with live countdowns and swipe to cancel.
 - **Lists**: every list Nova keeps from "add eggs to my grocery list". Tap an item to check it off and tap it again under BOUGHT to put it back. Adding stays voice only.
 - **Navigation**: no tab bar. The home screen has a glass header with a Today button, a Talk and Chat switch, and a Menu button. Talk and Chat stay mounted and crossfade, so Chat keeps its place and your draft. Menu holds the conversation log by day, Approvals, Memory, Lists, Reminders, Sessions and Settings. Every pushed screen has a round back button, and the edge swipe back still follows your finger.
+- **Approvals**: everything Nova's Mac is waiting on, with the exact words and the chat they go to. The newest waiting request is also pinned as a "Needs your tap" card above the hint in Talk and above the message bar in Chat. Approve shows "Sending" at once and settles to what the Pi says; if the Pi refuses, the card rolls back with its words; if the answer is lost, the card says "Checking", reads the request back and settles to what the Pi has, and if that fails too it says it is not sure and offers no resend. A request that is not settled is locked on every screen, so it can never go out twice. Several waiting reminder texts become one "Review drafts" screen: read only, Skip on each, one "Send all N" that sends only the drafts shown and not skipped, one at a time, with each draft's result and a summary like "2 sent, 1 expired". Session follow ups ask "Are you sure?" in the card before Canceled, which emails the family. Earlier lists what was decided in this launch, with the Mac's own result line.
 - **Today**: a week strip (today and the next six days), the schedule for the chosen day (cyan stripe for MILES events you can edit, grey for other calendars), its tasks (one tap finishes or reopens, swipe a task to move it to the backlog), and the backlog, which folds behind one row when it is long. The day starts at 4am, and just after midnight the screen says it is still yesterday.
 - **Home or away**: a geofence around home (Core Location's CLMonitor) tells the Pi when I leave and come back, so Nova can tell an empty apartment from a quiet one. Only "home" or "away" leaves the phone, never coordinates. It runs on a long lived device token that can only report this and Health data, since a login lasts an hour and the phone is in my pocket when it matters.
 - **Push notifications**: a reminder or timer that comes due reaches the phone through Apple's push service, not only the speaker in my room. Settings has a button that sends a test, so the whole chain can be checked in seconds.
@@ -101,7 +105,7 @@ NovaApp
                         ├─ TodayView (week strip, schedule, tasks) → CalendarView (whole week)
                         └─ MenuView
                                ├─ Chats: one row per day → DayLogView, HistoryView (search)
-                               ├─ ApprovalsView, MemoriesView → MemoryDetailView
+                               ├─ ApprovalsView → ReminderReviewView, MemoriesView → MemoryDetailView
                                ├─ ListsView → ListDetailView, RemindersView
                                ├─ SessionsListView → SessionView
                                └─ SettingsView
@@ -160,7 +164,7 @@ The app icon is a custom voice waveform mark (six bars on pure black), and the s
 
 ### Fixtures (debug builds only)
 
-Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`, and `-novaDriveSwitch` or `-novaDriveTalk` to switch sides or tap Talk through a turn on a timer, for repeatable recordings. `-novaFakeTalk` swaps in a fake mic and voice (`-novaFakeSpeech "Add milk"`, `-novaFakeVoiceSeconds 3`, `-novaTalkIdleTimeout 2`, `-novaFixturesTurnDelay 2`; the full list is in `Nova/Debug/FakeTalk.swift`), which is how `NovaUITests/TalkRulesUITests` checks every Talk rule with no microphone, speaker or server. None of this code exists in a Release build.
+Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. The fixtures hold five waiting requests (an Evallo change, a session follow up, and reminder drafts for Alex, Jordan and Sam); `-novaFixturesNoApprovals` leaves none, `-novaApprovalOutcome reject|timeout|timeoutLost` decides how the next approve ends (a 4xx, a timeout the Pi did receive, a timeout whose read back fails too), `-novaApprovalExpired 12` makes that id answer expired, `-novaApprovalDelay 1.5` makes an approve answer that late, and `-novaDecide "14:approve,13:skip,11:Completed"` decides those at launch for screenshots. `-novaTasksDone "1,2,4"` starts those fixture tasks finished (for the nightly bar), and more start screens reach the restyled ones (`night`, `system`, `day`, `memorydetail`, `listdetail`). `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|review|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`, and `-novaDriveSwitch` or `-novaDriveTalk` to switch sides or tap Talk through a turn on a timer, for repeatable recordings. `-novaFakeTalk` swaps in a fake mic and voice (`-novaFakeSpeech "Add milk"`, `-novaFakeVoiceSeconds 3`, `-novaTalkIdleTimeout 2`, `-novaFixturesTurnDelay 2`; the full list is in `Nova/Debug/FakeTalk.swift`), which is how `NovaUITests/TalkRulesUITests` checks every Talk rule with no microphone, speaker or server. None of this code exists in a Release build.
 
 ## Project Structure
 
@@ -179,8 +183,12 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── NewTaskSheet.swift     # Add a task
 │   ├── ChatView.swift         # Streamed chat, composer, mic
 │   ├── HistoryView.swift      # Grouped by day, search
-│   ├── SettingsView.swift     # Entry point for every screen below
+│   ├── SessionView.swift      # Nightly review and other sessions, with the live progress bar
+│   ├── SessionsListView.swift # Sessions by status, start tonight's review
+│   ├── SettingsView.swift     # Four groups; entry point for every screen below
 │   ├── SystemView.swift       # Diagnostics
+│   ├── ApprovalsView.swift    # Waiting on you, then Earlier; the push router for a tapped request
+│   ├── ReminderReviewView.swift # The reminder drafts, read only, Skip on each, Send all N
 │   ├── MemoriesView.swift     # Memory Bank, approval queue, possible duplicates
 │   ├── MemoryDetailView.swift # One memory and its wording history
 │   ├── CalendarView.swift     # Your week, event editor
@@ -199,6 +207,7 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── SectionLabel.swift     # The small uppercase label above a group
 │   ├── PillButton.swift       # Primary, secondary and large pill buttons
 │   ├── Card.swift             # Card and ApprovalCard
+│   ├── ApprovalCards.swift    # A request as a card (list or pinned), its status line, the pinned host
 │   ├── RoundIconButton.swift  # The 44 point round header button
 │   ├── Glass.swift            # Glass for floating controls, GlassSwitch, GlassInputBar
 │   ├── FloatingChrome.swift   # Header and message bar layout, pinned card, scroll edge fades
@@ -212,9 +221,15 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   └── FakeTalk.swift         # Debug builds only: fake mic and voice, the probe the UI tests read
 │
 ├── Services/
+│   ├── Fetched.swift          # One read and its four states (first load, loaded, failed, refresh failed)
+│   ├── ScreenCache.swift      # In memory last result of each screen, owned by the shell
+│   ├── NightProgress.swift    # The nightly review's progress math, pure
+│   ├── MemoryTopics.swift     # Memory's chips, filter, search and caption, pure
 │   ├── APIService.swift       # Every route, SSE parsing, 401 handling
 │   ├── AuthManager.swift      # ObservableObject, owns isAuthenticated
 │   ├── AuthService.swift      # Login, renewal, Face ID
+│   ├── ApprovalEngine.swift   # The one place that approves, skips or answers a request
+│   ├── ApprovalLogic.swift    # Its decisions as pure functions (outcome to card state, locks, Send all)
 │   ├── ChatService.swift      # A chat turn, streamed or blocking
 │   ├── LocationService.swift  # The geofence around home, reported as home or away
 │   ├── DeviceToken.swift      # The narrow long lived token for background writes
@@ -248,6 +263,8 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 **One voice, synthesized once.** Nova's voice runs on ElevenLabs `eleven_v3`, which voices every request on its own. Sending a reply one sentence at a time would start audio sooner, but she comes back sounding like a different speaker partway through. So Talk waits for the finished reply and asks for it whole. It costs about a second before she starts, and she sounds like herself.
 
 **A turn that started is never retried.** A chat turn can create calendar events or set timers, and the Pi finishes it even if the phone loses the connection. Sending it again would run those tools twice. So only a stream that never opened falls back to the blocking route, and leaving Talk mid turn still lets the reply land in the chat.
+
+**One engine decides every request, and a lost answer is not a failure.** Approvals, the reminder review, the pinned card in Talk and in Chat and the push sheet all call `ApprovalEngine`. Neither a refusal nor a silence is believed on its own: after any failed call (a 4xx, a 5xx, a timeout, a dropped connection) the card locks as "Checking", reads `GET /approvals/{id}` once and says what the Pi has. A request the Pi no longer has pending settles to its status; one it still has pending rolls back with the Pi's words; if the read fails too the card says it is not sure and there is no resend button. The ids that are not settled sit in one set, so Talk, Chat, Approvals and the review can never send the same request twice. The rules are `ApprovalLogic`, a pure type checked by `Tests/ApprovalEngineChecks.swift`.
 
 **Streaming with a reset.** When Nova calls a tool, the sentence she wrote beforehand is not part of the answer. The stream sends a `reset` event, and the app drops that bubble and starts the reply over rather than showing text that never makes it into history.
 

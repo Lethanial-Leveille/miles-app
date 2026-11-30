@@ -7,6 +7,8 @@ import SwiftUI
 // One quiet line: the warning symbol and a sentence, such as "Could not refresh"
 struct NoticeLine: View {
     let text: String
+    // A line that must not grow: the pinned approval card holds the Pi's words to this many lines
+    var lineLimit: Int? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -14,6 +16,7 @@ struct NoticeLine: View {
                 .fontWeight(Theme.Icon.weight)
                 .accessibilityHidden(true)
             Text(text)
+                .lineLimit(lineLimit)
                 .multilineTextAlignment(.leading)
         }
         .novaCaption()
@@ -67,5 +70,56 @@ struct PlaceholderMenuRow: View {
         .padding(.horizontal, Theme.Space.cardPadding)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
         .accessibilityHidden(true)
+    }
+}
+
+// A section with nothing in it, in its own words (never a blank gap)
+struct EmptyLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .novaCaption()
+            .foregroundStyle(Theme.textMuted)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Theme.Space.gap)
+    }
+}
+
+// The first load of a launch: the shape of a card group of rows, no spinner, nothing moving
+struct PlaceholderGroup: View {
+    var rows = Theme.Rows.placeholderRows
+
+    var body: some View {
+        CardGroup {
+            ForEach(0..<rows, id: \.self) { _ in PlaceholderMenuRow() }
+        }
+    }
+}
+
+// What a section shows for each of its four states (contract 7.5). The loaded content comes
+// from the caller; a failed refresh over data already shown keeps the data and adds one quiet
+// line above it.
+struct SectionBody<Value, Loaded: View>: View {
+    let fetched: Fetched<Value>
+    // "Could not load your lists."; the Pi's reason follows it
+    let failureMessage: String
+    let retry: () -> Void
+    var placeholderRows = Theme.Rows.placeholderRows
+    @ViewBuilder var loaded: (Value) -> Loaded
+
+    var body: some View {
+        if let value = fetched.value {
+            if fetched.refreshFailed {
+                NoticeLine(text: "Could not refresh")
+                    .transition(.opacity)
+            }
+            loaded(value)
+        } else if let failure = fetched.failure {
+            SectionFailure(message: "\(failureMessage) \(failure)", retry: retry)
+        } else {
+            PlaceholderGroup(rows: placeholderRows)
+        }
     }
 }

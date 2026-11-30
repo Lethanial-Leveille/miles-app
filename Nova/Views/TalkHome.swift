@@ -80,11 +80,20 @@ struct TalkHome: View {
             .padding(.horizontal, Theme.Space.margin)
             .padding(.bottom, Theme.Talk.hintBottom)
             .animation(Theme.Motion.talkWords, value: hint)
-
-            // Kept for the pinned "Needs your tap" card, which piece 4 brings
-            Color.clear.frame(height: Theme.Talk.pinnedReserve)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // "Needs your tap": drawn over the band above the hint, which is Theme.Talk.pinnedReserve
+        // tall, so the card fades in and out where it is and nothing else moves. It is an overlay,
+        // not a row of the stack, so it adds no height of its own: the words keep their room and a
+        // keyboard squeezing Chat's side cannot overflow Talk. A larger text size grows it upward
+        // (and from accessibility sizes it is a label and one button). Its buttons take their own
+        // taps; the rest of Talk is still one target.
+        .overlay(alignment: .bottom) {
+            PinnedApprovalCard(inTalk: true)
+                .frame(minHeight: Theme.Talk.pinnedReserve, alignment: .bottom)
+                .padding(.horizontal, Theme.Space.margin)
+                .padding(.bottom, Theme.Talk.hintHeight + Theme.Talk.hintBottom + Theme.Space.gap)
+        }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // The whole area below the header is the target, not only the bar (T9)
         .contentShape(Rectangle())
