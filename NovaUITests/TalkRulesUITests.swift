@@ -70,11 +70,16 @@ final class TalkRulesUITests: XCTestCase {
     private func tapTalk(_ y: CGFloat = 0.55) { point(y).tap() }
     private func holdTalk() { point(0.55).press(forDuration: 1.0) }
 
+    // Any element showing exactly these words (Talk's words are a button for VoiceOver)
+    private func shown(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).firstMatch
+    }
+
     // Tap, wait for the fake words, tap to send: Thinking, then Speaking once the reply is in
     private func speakAndSend(_ words: String) {
         tapTalk()
         waitFor("phase", "listening")
-        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 5), "the words never arrived")
+        XCTAssertTrue(shown(words).waitForExistence(timeout: 5), "the words never arrived")
         tapTalk()
     }
 
@@ -290,7 +295,7 @@ final class TalkRulesUITests: XCTestCase {
     func testT8LeavingMidSentenceSendsNothingAndKeepsTheWordsAsADraft() {
         launch(speech: "Cancel my session with")
         tapTalk()
-        XCTAssertTrue(app.staticTexts["Cancel my session with"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shown("Cancel my session with").waitForExistence(timeout: 5))
         app.buttons["Chat"].tap()
         assertState("ready", mic: "closed", voice: "stopped")
         Thread.sleep(forTimeInterval: 1)

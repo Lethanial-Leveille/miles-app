@@ -23,6 +23,9 @@ protocol TalkVoice: AnyObject {
     // 0 to 1, read once per frame by the bar while speaking
     var level: Float { get }
     var isPlaying: Bool { get }
+    // Seconds of this reply played, and its whole length once known
+    var elapsed: Double { get }
+    var total: Double? { get }
     // Fetches and plays the reply. onFirstAudio runs when the first bytes arrive and onStart
     // when her first words reach the speaker; isPlaying is true from then. Returns when she
     // finishes or stop() cuts her off; throws only when she never started.
@@ -75,6 +78,8 @@ final class PiVoice: TalkVoice {
     private(set) var isPlaying = false
 
     var level: Float { player.level }
+    var elapsed: Double { player.playedSeconds }
+    var total: Double? { player.totalSeconds }
 
     func speak(_ text: String, onFirstAudio: @escaping () -> Void, onStart: @escaping () -> Void) async throws {
         defer { isPlaying = false }

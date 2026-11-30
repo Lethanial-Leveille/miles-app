@@ -1,157 +1,161 @@
 import SwiftUI
 
-// The Talk side of the home shell (Main2, Flow2). The whole area below the header is one target
-// (T9): a tap moves the conversation along (TalkRules) and a long press stops everything (T5).
-// The bar itself is not drawn here: this view leaves its slot, and HomeShell's one BarLayer draws
-// the bar there, so the same bar can travel to Chat.
+// The Talk side of the home shell. The whole area below the header is one target (T9): a tap
+// moves the conversation along (TalkRules) and a long press stops everything (T5). The bar is
+// not drawn here: this view leaves its slot, and HomeShell's one BarLayer draws the bar there,
+// so the same bar can travel to Chat.
+//
+// The words under the bar (his request, Nov 30): every line fades in and out at one fixed spot
+// under the bar, and nothing slides.
+// - Ready: the greeting and "Tap anywhere to talk".
+// - Listening: his words as they arrive, small and dim; only the newest lines stay in view.
+// - Thinking: his words dimmed to a caption. The bar's travelling light says she is working.
+// - Speaking: her reply as subtitles, two lines at a time, following her voice and crossfading
+//   in place. Never cut with an ellipsis; the whole reply is in Chat. Off in Settings, only the
+//   bar shows.
 struct TalkHome: View {
     @ObservedObject var session: TalkSession
     @ObservedObject var chat: ChatService
 
+    @AppStorage(Self.captionsKey) private var captionsOn = true
     @Environment(\.openURL) private var openURL
-    // The Talk area's height, which places the bar
-    @State private var height: CGFloat = 0
+    // The Talk area's size, which places the bar and sets the width the words wrap to
+    @State private var size: CGSize = .zero
 
-    private var barTop: CGFloat { max(Theme.Space.gap, height * Theme.Talk.barHeightFraction) }
+    // Settings binds the same key
+    static let captionsKey = "talkCaptions"
 
     #if DEBUG
     // How often Talk's own view has redrawn, for the UI test that the level reaches the bar alone
     static var bodyCount = 0
     #endif
 
+    private var barTop: CGFloat { max(Theme.Space.gap, size.height * Theme.Talk.barHeightFraction) }
+    private var wordsWidth: CGFloat { max(0, size.width - 2 * Theme.Talk.sideInset) }
+
     var body: some View {
         #if DEBUG
         let _ = Self.bodyCount += 1
         #endif
         VStack(spacing: 0) {
-            // The bar holds one place in every state; only the words under it change
+            // The bar holds one place in every state
             Color.clear.frame(height: barTop)
+            Color.clear
+                .frame(width: Theme.Bar.glowWidth, height: LightBar.frameHeight)
+                .barSlot(.talk)
 
-            VStack(spacing: Theme.Talk.barToText) {
-                // The bar's slot: the full LightBar frame, glow and reflection included
-                Color.clear
-                    .frame(width: Theme.Bar.glowWidth, height: LightBar.frameHeight)
-                    .barSlot(.talk)
-
+            // The one spot every line fades in at, top aligned so nothing moves when a line
+            // grows or changes
+            ZStack(alignment: .top) {
                 words
-                    // VoiceOver hears the words as one button that does what a tap does
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(accessibilityHint)
-                    .accessibilityAction { session.tap() }
-                    .accessibilityAction(named: "Stop") { session.longPress() }
             }
+            .frame(maxWidth: .infinity, alignment: .top)
             .padding(.horizontal, Theme.Talk.sideInset)
+            .padding(.top, Theme.Talk.barToText)
+            .animation(Theme.Motion.talkWords, value: session.phase)
 
             Spacer(minLength: Theme.Space.gap)
 
-            if let note = session.note {
-                noteLine(note)
-                    .padding(.horizontal, Theme.Space.margin)
-                    .padding(.bottom, Theme.Space.gap)
-                    .transition(.opacity)
+            // Notes and the hint fade in place at the bottom
+            ZStack {
+                if let note = session.note {
+                    noteLine(note).transition(.opacity)
+                }
             }
+            .padding(.horizontal, Theme.Space.margin)
+            .padding(.bottom, Theme.Space.gap)
+            .animation(Theme.Motion.talkWords, value: session.note)
 
-            if let hint {
-                Text(hint)
-                    .novaCaption()
-                    .foregroundStyle(Theme.textMuted)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Theme.Space.margin)
-                    .padding(.bottom, Theme.Talk.hintBottom)
+            ZStack {
+                if let hint {
+                    Text(hint)
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+                        .multilineTextAlignment(.center)
+                        .id(hint)
+                        .transition(.opacity)
+                }
             }
+            .frame(minHeight: Theme.Talk.hintHeight)
+            .padding(.horizontal, Theme.Space.margin)
+            .padding(.bottom, Theme.Talk.hintBottom)
+            .animation(Theme.Motion.talkWords, value: hint)
 
             // Kept for the pinned "Needs your tap" card, which piece 4 brings
             Color.clear.frame(height: Theme.Talk.pinnedReserve)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // The whole area below the header is the target, not only the bar (T9)
         .contentShape(Rectangle())
         .onTapGesture { session.tap() }
         .onLongPressGesture(minimumDuration: Theme.Talk.longPress) { session.longPress() }
-        .animation(Theme.Motion.standard, value: session.note)
     }
 
     // MARK: Words
 
+    @ViewBuilder
     private var words: some View {
-        VStack(spacing: 14) {
-            if let label {
-                Text(label)
-                    .novaCaption()
-                    .foregroundStyle(Theme.textMuted)
-            }
-            Text(big)
-                .novaDisplay(Theme.TypeSize.talkLine)
-                .foregroundStyle(session.phase == .listening ? Theme.textMuted : Theme.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(Theme.Talk.bigLines)
-                // A long sentence keeps its newest words in view while he speaks
-                .truncationMode(session.phase == .listening ? .head : .tail)
-                // At the largest sizes his words keep their room; the reply line gives way, and
-                // the whole reply is in Chat
-                .layoutPriority(1)
-                .accessibilityIdentifier("talk.big")
-                .reportsMessageText(talk: true)
-            if let small {
-                Text(small)
+        switch session.phase {
+        case .ready:
+            VStack(spacing: 14) {
+                Text(Greeting.line())
+                    .novaDisplay(Theme.TypeSize.talkLine)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .reportsMessageText(talk: true)
+                Text("Tap anywhere to talk")
                     .novaText(Theme.TypeSize.lead, lineHeight: Theme.LineHeight.card)
                     .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(Theme.Talk.smallLines)
-                    .accessibilityIdentifier("talk.small")
                     .reportsMessageText(talk: true)
             }
-        }
-        .frame(maxWidth: .infinity)
-    }
+            .accessibilityElement(children: .combine)
+            .talkButton(hint: "Starts listening", session: session)
+            .transition(.opacity)
 
-    private var label: String? {
-        switch session.phase {
-        case .ready:              return nil
-        case .listening:          return "Listening"
-        case .thinking, .speaking: return session.said.isEmpty ? nil : "You said"
-        }
-    }
-
-    private var big: String {
-        switch session.phase {
-        case .ready:     return Greeting.line()
         case .listening:
-            if !session.heard.isEmpty { return session.heard }
-            // Until the mic is really open, no words are asked for
-            return session.micReady ? "Go ahead, \(Greeting.name)." : "One moment"
-        case .thinking, .speaking:
-            return session.said.isEmpty ? "One moment" : session.said
+            TalkLine(text: heardTail, style: .live)
+                .accessibilityLabel(session.heard.isEmpty ? "Listening" : session.heard)
+                .talkButton(hint: "Sends what you said", session: session)
+                .transition(.opacity)
+
+        case .thinking:
+            TalkLine(text: session.said, style: .settled, lineLimit: Theme.Talk.settledLines)
+                .accessibilityLabel("Nova is working on: \(session.said)")
+                .talkButton(hint: "Listens again", session: session)
+                .transition(.opacity)
+
+        case .speaking:
+            Group {
+                if captionsOn {
+                    TalkSubtitles(session: session, reply: session.reply, width: wordsWidth)
+                } else {
+                    Color.clear.frame(height: 1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Nova is speaking")
+            .talkButton(hint: "Stops Nova and listens", session: session)
+            .transition(.opacity)
         }
     }
 
-    private var small: String? {
-        switch session.phase {
-        case .ready:     return "Tap anywhere to talk"
-        case .listening: return nil
-        case .thinking:  return chat.stage ?? "Nova is thinking"
-        case .speaking:  return session.reply
-        }
+    // His newest words, as many lines as fit, never cut mid word or with an ellipsis. Until the
+    // mic is really open it says so, so no words are spoken into a mic that is not hearing.
+    private var heardTail: String {
+        guard !session.heard.isEmpty else { return session.micReady ? "" : "One moment" }
+        return TalkCaptions.tail(session.heard, lines: Theme.Talk.liveLines,
+                                 width: Double(wordsWidth * Theme.Talk.wrapSafety),
+                                 measure: TalkLine.measure(style: .live))
     }
 
-    // How to move on from here, under everything
+    // How to move on from here, at the bottom
     private var hint: String? {
         switch session.phase {
         case .ready:     return nil
         case .listening: return "Tap when you're done. Hold to stop."
         case .thinking:  return "Tap to talk again. Hold to stop."
         case .speaking:  return "Tap to cut in. Hold to stop."
-        }
-    }
-
-    private var accessibilityHint: String {
-        switch session.phase {
-        case .ready:     return "Starts listening"
-        case .listening: return "Sends what you said"
-        case .thinking:  return "Listens again"
-        case .speaking:  return "Stops Nova and listens"
         }
     }
 
@@ -179,5 +183,110 @@ struct TalkHome: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+// One group of Talk's words in one of its looks
+struct TalkLine: View {
+    enum Style {
+        // His words while he speaks: small and dim
+        case live
+        // His words while she works: dimmer, caption size
+        case settled
+        // Her subtitles
+        case subtitle
+    }
+
+    let text: String
+    let style: Style
+    var lineLimit: Int? = nil
+
+    var body: some View {
+        Text(text)
+            .novaText(Self.size(style), lineHeight: Theme.LineHeight.card)
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: true)
+            // The text's own frame, not the full width it is centred in
+            .reportsMessageText(talk: true)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier(style == .subtitle ? "talk.caption" : "talk.words")
+    }
+
+    private var color: Color {
+        switch style {
+        case .live:     return Theme.textMuted
+        case .settled:  return Theme.textMuted.opacity(Theme.Talk.settledOpacity)
+        case .subtitle: return Theme.textSecondary
+        }
+    }
+
+    static func size(_ style: Style) -> CGFloat {
+        style == .settled ? Theme.TypeSize.caption : Theme.TypeSize.lead
+    }
+
+    // Measures a line as the view draws it: Inter Regular at this style's size, scaled for the
+    // reader's text size the way the view scales it
+    static func measure(style: Style) -> (String) -> Double {
+        let base = size(style)
+        let scaled = UIFontMetrics(forTextStyle: UIFont.TextStyle(novaTextStyle(near: base))).scaledValue(for: base)
+        let font = UIFont(name: Theme.FontName.regular, size: scaled) ?? .systemFont(ofSize: scaled)
+        return { Double(($0 as NSString).size(withAttributes: [.font: font]).width) }
+    }
+}
+
+// Her reply as subtitles. Its own view reading her voice's progress on a timer, so Talk itself
+// does not redraw while she speaks; each caption crossfades in place.
+private struct TalkSubtitles: View {
+    let session: TalkSession
+    let reply: String
+    let width: CGFloat
+
+    var body: some View {
+        let captions = TalkCaptions.captions(reply, width: Double(width * Theme.Talk.wrapSafety),
+                                             perCaption: Theme.Talk.captionLines,
+                                             measure: TalkLine.measure(style: .subtitle))
+        TimelineView(.periodic(from: .now, by: Theme.Talk.captionRefresh)) { _ in
+            let index = TalkCaptions.index(of: captions, elapsed: session.voiceElapsed,
+                                           total: session.voiceTotal,
+                                           charactersPerSecond: Theme.Talk.speechRate)
+            ZStack(alignment: .top) {
+                if index < captions.count {
+                    TalkLine(text: captions[index], style: .subtitle)
+                        .id(index)
+                        .transition(.opacity)
+                }
+            }
+            .animation(Theme.Motion.caption, value: index)
+        }
+    }
+}
+
+private extension View {
+    // VoiceOver hears the words as one button that does what a tap does
+    func talkButton(hint: String, session: TalkSession) -> some View {
+        accessibilityAddTraits(.isButton)
+            .accessibilityHint(hint)
+            .accessibilityAction { session.tap() }
+            .accessibilityAction(named: "Stop") { session.longPress() }
+    }
+}
+
+private extension UIFont.TextStyle {
+    init(_ style: Font.TextStyle) {
+        switch style {
+        case .largeTitle:  self = .largeTitle
+        case .title:       self = .title1
+        case .title2:      self = .title2
+        case .title3:      self = .title3
+        case .headline:    self = .headline
+        case .subheadline: self = .subheadline
+        case .callout:     self = .callout
+        case .footnote:    self = .footnote
+        case .caption:     self = .caption1
+        case .caption2:    self = .caption2
+        default:           self = .body
+        }
     }
 }

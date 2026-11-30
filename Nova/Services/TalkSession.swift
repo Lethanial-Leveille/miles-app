@@ -108,6 +108,10 @@ final class TalkSession: ObservableObject {
         }
     }
 
+    // How far into her reply the voice is, for the captions, read once per refresh
+    var voiceElapsed: Double { voice.elapsed }
+    var voiceTotal: Double? { voice.total }
+
     // For the debug probe the UI tests read
     var micIsOpen: Bool { mic.isOpen }
     var voiceIsPlaying: Bool { voice.isPlaying }

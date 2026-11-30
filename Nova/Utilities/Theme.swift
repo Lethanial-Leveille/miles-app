@@ -245,13 +245,9 @@ enum Theme {
         static let reflectionWidth: CGFloat   = 3
         static let reflectionSpacing: CGFloat = 7
         static let reflectionOpacity: Double  = 0.3
-        // Each reflection bar has its own pace, from the mockup, so they never move as one block
-        static let reflectionPeriods: [Double] = [0.9, 0.7, 1.1, 0.8, 1.0, 0.75, 0.95, 0.85, 0.7, 1.05, 0.9]
         // A reflection bar at rest, as a fraction of its height; and with Reduce Motion on
         static let reflectionRest: CGFloat  = 0.25
         static let reflectionStill: CGFloat = 0.6
-        // How far each reflection bar sways on its own pace, as a fraction of its rise
-        static let reflectionSway: CGFloat  = 0.4
 
         // The soft light behind the bar: its brightness at the centre, and where it fades out
         // (as a fraction of the ellipse's size)
@@ -280,7 +276,9 @@ enum Theme {
         static let markerCoreOpacity: Double  = 0.4
 
         // What each state looks like. A range runs from the bar at rest (or silent) to the bar
-        // at the top of its breath (or loudest).
+        // at the top of its breath (or loudest). An inward look runs its width and halo the other
+        // way: louder pulls the bar in toward its centre (his voice going in), where an outward
+        // one grows with the level (hers coming out).
         struct Look {
             var scaleX: ClosedRange<CGFloat> = 1...1
             var scaleY: ClosedRange<CGFloat> = 1...1
@@ -289,14 +287,19 @@ enum Theme {
             var glowOpacity: Double
             var halo: ClosedRange<Double> = 0...0
             var haloScale: ClosedRange<CGFloat> = 1...1
+            var inward = false
         }
         static let ready = Look(scaleX: 0.90...0.96, opacity: 0.55...0.8,
                                 glowRadius: 5, glowOpacity: 0.4, halo: 0.25...0.25)
-        static let listening = Look(scaleX: 0.82...1.08, glowRadius: 12, glowOpacity: 0.9,
-                                    halo: 0.45...0.9, haloScale: 0.9...1.12)
+        // His voice pulls the bar in and draws its halo close; hers pushes both outward, brighter
+        static let listening = Look(scaleX: 0.8...1, scaleY: 1...1.25, glowRadius: 9, glowOpacity: 0.75,
+                                    halo: 0.4...0.7, haloScale: 0.8...1, inward: true)
         static let thinking = Look(glowRadius: 7, glowOpacity: 0.5, halo: 0.35...0.35)
-        static let speaking = Look(scaleX: 0.92...1.06, scaleY: 1...1.5, glowRadius: 14, glowOpacity: 1,
-                                   halo: 0.6...1, haloScale: 0.95...1.1)
+        static let speaking = Look(scaleX: 1...1.2, scaleY: 1...1.6, glowRadius: 18, glowOpacity: 1,
+                                   halo: 0.7...1, haloScale: 1...1.4)
+        // The waveform under the bar: one bar per sample of the level, newest on the right,
+        // taken this often
+        static let waveformInterval: Double = 0.06
         static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
     }
 
@@ -349,9 +352,23 @@ enum Theme {
         // Talk's words keep the mockup's 28 point sides
         static let sideInset: CGFloat = 28
         static let hintBottom: CGFloat = 16
-        // The Talk line and the line under it never run longer than this
-        static let bigLines = 4
-        static let smallLines = 4
+        // His live words show at most this many lines (the newest); his words while she works
+        // at most this many; her subtitles this many lines at a time
+        static let liveLines = 3
+        static let settledLines = 2
+        static let captionLines = 2
+        // Lines are broken a little short of the full width, so the view never wraps a caption
+        // the breaker measured as fitting onto a third line
+        static let wrapSafety: CGFloat = 0.94
+        // His words while she works, dimmed below the live words
+        static let settledOpacity: Double = 0.6
+        // How often the subtitles check her voice's progress
+        static let captionRefresh: Double = 0.1
+        // Her speaking rate in characters a second, the stand in until her voice's length is
+        // known (ElevenLabs at its default pace)
+        static let speechRate: Double = 15
+        // Room for the hint at the bottom, so a hint appearing never moves anything
+        static let hintHeight: CGFloat = 20
     }
 
     // MARK: Motion
@@ -372,6 +389,9 @@ enum Theme {
         static let barReturnDelay: Double = chatRevealDelay + chatFadeDuration - barTravelDuration
         static let barReturn = Animation.timingCurve(0.7, 0, 0.7, 0.2, duration: barTravelDuration)
             .delay(barReturnDelay)
+        // Talk's words fading in and out at their spot, and a subtitle giving way to the next
+        static let talkWords = Animation.easeInOut(duration: 0.3)
+        static let caption = Animation.easeInOut(duration: 0.25)
         // A switch mid flight: the same curves, for only the distance left
         static func barRemaining(_ duration: Double) -> Animation {
             .timingCurve(0.3, 0.8, 0.3, 1, duration: max(duration, 0.01))

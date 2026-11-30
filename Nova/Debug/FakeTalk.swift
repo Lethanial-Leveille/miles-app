@@ -82,6 +82,8 @@ final class FakeVoice: TalkVoice {
         let t = Date().timeIntervalSince(startedAt)
         return Float(0.5 + 0.35 * sin(t * 9) * sin(t * 1.7))
     }
+    var elapsed: Double { isPlaying ? Date().timeIntervalSince(startedAt) : 0 }
+    var total: Double? { FakeTalk.voiceSeconds }
 
     func speak(_ text: String, onFirstAudio: @escaping () -> Void, onStart: @escaping () -> Void) async throws {
         stop()
@@ -139,7 +141,7 @@ struct FakeTalkProbe: View {
                     + " voice=\(session.voiceIsPlaying ? "playing" : "stopped")"
                     + " sent=\(sent.count)"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
-                    + " talkBodies=\(TalkHome.bodyCount)"
+                    + " talkBodies=\(TalkHome.bodyCount) hit=\(recorder.lastOverlap.replacingOccurrences(of: " ", with: "_"))"
                     + " last=\(sent.last ?? "")"
                 Text(line)
                     .font(.system(size: 4))

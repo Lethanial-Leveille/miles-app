@@ -9,7 +9,6 @@ final class SpeechService: ObservableObject {
     @Published var permissionDenied = false
 
     private let recognizer = SFSpeechRecognizer(locale: .current)
-    private let audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var silenceTimer: Timer?
@@ -26,7 +25,7 @@ final class SpeechService: ObservableObject {
 
     // How loud the microphone is right now, 0 to 1. Not published: it changes dozens of times a
     // second, and the Talk Mode waveform reads it once per frame instead.
-    private(set) var inputLevel: Float = 0
+    fileprivate(set) var inputLevel: Float = 0
     // When the recognizer last had something new, the nearest thing to when he stopped talking
     private(set) var lastHeardAt: ContinuousClock.Instant?
 
@@ -95,8 +94,8 @@ final class SpeechService: ObservableObject {
         lastStopFailed = failed
         silenceTimer?.invalidate()
         silenceTimer = nil
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
+        // Off the main thread, after any start still in flight on the same queue
+        audio.stop()
         recognitionRequest?.endAudio()
         recognitionTask?.cancel()
         recognitionRequest = nil
@@ -115,6 +114,8 @@ final class SpeechService: ObservableObject {
 
     // MARK: Private
 
+    private let audio = AudioRig()
+
     private func beginRecording(silence: TimeInterval, names: [String], start: Int? = nil) async {
         guard await requestPermissions() else {
             permissionDenied = true
@@ -123,15 +124,8 @@ final class SpeechService: ObservableObject {
         // A newer start or a stop came while the permission check waited
         if let start, start != starts { return }
 
+        let mine = start ?? starts
         do {
-            let session = AVAudioSession.sharedInstance()
-            // playAndRecord rather than record: record silences every player in the app, and
-            // Talk Mode plays Nova's voice between turns without reconfiguring anything.
-            // defaultToSpeaker because playAndRecord otherwise plays through the earpiece.
-            try session.setCategory(.playAndRecord, mode: .default,
-                                    options: [.defaultToSpeaker, .allowBluetoothA2DP, .duckOthers])
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
-
             recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
             guard let request = recognitionRequest else { return }
             request.shouldReportPartialResults = true
@@ -140,18 +134,22 @@ final class SpeechService: ObservableObject {
             request.contextualStrings = names
             silenceWait = silence
 
-            let inputNode = audioEngine.inputNode
-            let format = inputNode.outputFormat(forBus: 0)
-            // The tap runs on the audio thread, so it feeds the request it was given rather than
-            // reading a property of this main actor object
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                request.append(buffer)
-                let level = Self.level(of: buffer)
-                Task { @MainActor in self?.inputLevel = level }
+            // The audio session and the engine start off the main thread: on a phone they take
+            // up to a second, which froze the screen and lost his first words. The tap runs on
+            // the audio thread, so it feeds the request it was given rather than reading a
+            // property of this main actor object.
+            let feed = AudioFeed(request: request)
+            let levels = LevelSink(self)
+            try await audio.start { buffer in
+                feed.request.append(buffer)
+                levels.send(SpeechService.level(of: buffer))
             }
-
-            audioEngine.prepare()
-            try audioEngine.start()
+            // A stop or a newer start came while the audio started; the stop queued behind the
+            // start has already closed it
+            guard mine == starts else {
+                if recognitionRequest === request { recognitionRequest = nil }
+                return
+            }
             isRecording = true
             transcript = ""
             lastHeardAt = nil
@@ -177,7 +175,8 @@ final class SpeechService: ObservableObject {
                 }
             }
         } catch {
-            stopRecording()
+            // Only this caller's start: a newer one owns the mic now
+            if mine == starts { stopRecording() }
         }
     }
 
@@ -214,3 +213,69 @@ final class SpeechService: ObservableObject {
         return await AVAudioApplication.requestRecordPermission()
     }
 }
+
+// The recognition request handed to the audio thread's tap. The request takes buffers from any
+// thread, which is how Apple's own sample feeds it.
+private nonisolated final class AudioFeed: @unchecked Sendable {
+    let request: SFSpeechAudioBufferRecognitionRequest
+    init(request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+}
+
+// The audio session and the input engine, driven from one serial queue so starting them never
+// blocks the screen and a stop always lands after the start it follows
+private nonisolated final class AudioRig: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "nova.speech.audio")
+    private let engine = AVAudioEngine()
+    private var tapped = false
+
+    func start(onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            queue.async { [self] in
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    // playAndRecord rather than record: record silences every player in the app,
+                    // and Talk plays Nova's voice between turns without reconfiguring anything.
+                    // defaultToSpeaker because playAndRecord otherwise plays through the earpiece.
+                    try session.setCategory(.playAndRecord, mode: .default,
+                                            options: [.defaultToSpeaker, .allowBluetoothA2DP, .duckOthers])
+                    try session.setActive(true, options: .notifyOthersOnDeactivation)
+                    let input = engine.inputNode
+                    if tapped { input.removeTap(onBus: 0) }
+                    input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+                        onBuffer(buffer)
+                    }
+                    tapped = true
+                    engine.prepare()
+                    try engine.start()
+                    done.resume()
+                } catch {
+                    stopNow()
+                    done.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in stopNow() }
+    }
+
+    private func stopNow() {
+        engine.stop()
+        if tapped {
+            engine.inputNode.removeTap(onBus: 0)
+            tapped = false
+        }
+    }
+}
+
+// Carries the mic level from the audio thread back to the service on the main actor
+private nonisolated final class LevelSink: @unchecked Sendable {
+    private weak var service: SpeechService?
+    init(_ service: SpeechService) { self.service = service }
+
+    func send(_ level: Float) {
+        Task { @MainActor [weak service] in service?.inputLevel = level }
+    }
+}
+

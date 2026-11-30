@@ -157,6 +157,8 @@ final class BarTravelRecorder {
     private(set) var overlaps = 0
     // Switches that came while the last one was still moving
     private(set) var midFlight = 0
+    // Where the last crossing was, for reading a failure
+    private(set) var lastOverlap = ""
 
     // The fades HomeShell chose for this switch
     func begin(chat: SideFade, talk: SideFade, interrupted: Bool) {
@@ -172,7 +174,13 @@ final class BarTravelRecorder {
         let readable = Theme.Motion.readableOpacity
         let hitsChat = chat >= readable && chatFrames.contains { $0.intersects(rect) }
         let hitsTalk = talk >= readable && talkFrames.contains { $0.intersects(rect) }
-        if hitsChat || hitsTalk { overlaps += 1 }
+        if hitsChat || hitsTalk {
+            overlaps += 1
+            let text = (hitsChat ? chatFrames : talkFrames).first { $0.intersects(rect) } ?? .zero
+            lastOverlap = "\(hitsChat ? "chat" : "talk")@\(String(format: "%.2f", hitsChat ? chat : talk))"
+                + " bar=\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width))x\(Int(rect.height))"
+                + " text=\(Int(text.minX)),\(Int(text.minY)),\(Int(text.width))x\(Int(text.height))"
+        }
     }
 }
 #endif

@@ -99,8 +99,9 @@ struct ChatTimestamp: View {
         Text(Self.text(for: date))
             .novaText(Theme.TypeSize.label)
             .foregroundStyle(Theme.textMuted)
-            .frame(maxWidth: .infinity)
+            // The text's own frame, not the full row it is centred in
             .reportsMessageText()
+            .frame(maxWidth: .infinity)
     }
 
     static func text(for date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
