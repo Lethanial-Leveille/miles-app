@@ -37,6 +37,20 @@ final class VoicePlayer {
     // How loud she is right now, 0 to 1, on the same scale as SpeechService.inputLevel
     private(set) var level: Float = 0
 
+    // How much of this reply has played, in seconds, and its whole length once the download
+    // has ended, so Talk's captions can follow her voice
+    private var scheduledFrames: AVAudioFramePosition = 0
+    private var sampleRate: Double = 0
+    var playedSeconds: Double {
+        guard started, let render = node.lastRenderTime,
+              let time = node.playerTime(forNodeTime: render), time.sampleRate > 0 else { return 0 }
+        return max(0, Double(time.sampleTime) / time.sampleRate)
+    }
+    var totalSeconds: Double? {
+        guard arrived, sampleRate > 0 else { return nil }
+        return Double(scheduledFrames) / sampleRate
+    }
+
     init() {
         engine.attach(node)
     }
@@ -53,6 +67,8 @@ final class VoicePlayer {
         queued = 0
         arrived = false
         started = false
+        scheduledFrames = 0
+        sampleRate = 0
         self.onStart = onStart
 
         var stream: AudioFileStreamID?
@@ -223,6 +239,8 @@ final class VoicePlayer {
 
     private func schedule(_ buffer: AVAudioPCMBuffer) {
         queued += 1
+        scheduledFrames += AVAudioFramePosition(buffer.frameLength)
+        sampleRate = buffer.format.sampleRate
         let current = reply
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             guard let self else { return }

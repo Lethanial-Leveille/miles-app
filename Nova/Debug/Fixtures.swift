@@ -53,6 +53,9 @@ enum NovaFixtures {
 // -novaScrollToEnd       scrolls Today and Menu to their last row
 // -novaFixturesBacklog 7 how many backlog tasks the fixtures hold (default 3)
 // -novaReportSwipe       logs whether the edge swipe back would begin, a second after each screen
+// -novaDriveSwitch       switches Talk and Chat on a timer, both ways and interrupted, for videos
+// -novaDriveTalk         taps Talk through one turn on a timer (listen, send), for videos
+// The Talk fakes (-novaFakeTalk and friends) are listed in FakeTalk.swift
 enum DebugLaunch {
     static var startScreen: String? { UserDefaults.standard.string(forKey: "novaStartScreen") }
 
@@ -90,9 +93,23 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
         }
         let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": answer.contentType])!
-        client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client.urlProtocol(self, didLoad: answer.body)
-        client.urlProtocolDidFinishLoading(self)
+        let deliver = {
+            client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client.urlProtocol(self, didLoad: answer.body)
+            client.urlProtocolDidFinishLoading(self)
+        }
+        // -novaFixturesTurnDelay 2: a chat turn that takes that long, for Talk's Thinking rules
+        if path == "/chat/stream", let delay = Self.turnDelay, delay > 0 {
+            // The loading system keeps this protocol and its client alive until it finishes
+            let later = Later(run: deliver)
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) { later.run() }
+        } else {
+            deliver()
+        }
+    }
+
+    private static var turnDelay: Double? {
+        UserDefaults.standard.string(forKey: "novaFixturesTurnDelay").flatMap(Double.init)
     }
 
     // URLSession moves a request's body into a stream, so it is read back from there
@@ -112,6 +129,11 @@ nonisolated final class FixtureURLProtocol: URLProtocol {
     }
 }
 
+// A delivery handed to another queue. URLProtocol's client is safe to call from any thread.
+private struct Later: @unchecked Sendable {
+    let run: () -> Void
+}
+
 // MARK: Canned answers
 
 nonisolated struct FixtureAnswer {
@@ -127,6 +149,13 @@ nonisolated enum FixtureData {
     nonisolated(unsafe) private static var added: [[String: Any]] = []
     // Seeded day tasks the swipe sent to the backlog
     nonisolated(unsafe) private static var movedToBacklog: Set<Int> = []
+    // Every chat turn sent, in order, for the Talk probe the UI tests read
+    nonisolated(unsafe) private static var chatMessages: [String] = []
+
+    static var sentChat: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return chatMessages
+    }
 
     static func answer(method: String, path: String, query: [URLQueryItem], body: Data) -> FixtureAnswer? {
         guard let mode = NovaFixtures.mode else { return nil }
@@ -180,8 +209,14 @@ nonisolated enum FixtureData {
             added.append(task)
             return json(["task": task])
         case ("POST", "/chat/stream"):
-            return stream(["On it. This is a made up reply from the fixtures, ",
-                           "so nothing here came from the Pi."])
+            let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            let message = (object?["message"] as? String) ?? ""
+            lock.lock()
+            chatMessages.append(message)
+            lock.unlock()
+            // Says back what it was asked, so a test can tell one turn's reply from another's
+            return stream(["You asked: \(message). ",
+                           "This is a made up reply from the fixtures, so nothing here came from the Pi."])
         case ("POST", "/chat"):
             return json(["response": "This is a made up reply from the fixtures."])
         case ("PATCH", _) where path.hasPrefix("/calendar/events/"):

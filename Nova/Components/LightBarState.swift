@@ -10,14 +10,13 @@ enum LightBarState: CaseIterable, Equatable {
     // The small lit mark beside Nova's newest message in Chat
     case marker
 
-    // Talk Mode's phase as the bar shows it. Starting means a turn is on its way to Nova, so it
-    // reads as thinking; waiting for a tap and a stopped session both rest in ready.
+    // Talk's phase as the bar shows it: one bar state per phase
     static func forTalk(_ phase: TalkPhase) -> LightBarState {
         switch phase {
-        case .starting, .thinking: return .thinking
-        case .listening:           return .listening
-        case .speaking:            return .speaking
-        case .waiting, .stopped:   return .ready
+        case .ready:     return .ready
+        case .listening: return .listening
+        case .thinking:  return .thinking
+        case .speaking:  return .speaking
         }
     }
 

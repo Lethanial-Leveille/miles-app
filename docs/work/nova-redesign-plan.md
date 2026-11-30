@@ -327,3 +327,32 @@ changelog updated in the same commits as the visible changes, as the repo's READ
 
 Scope moves (Nov 29): the "Needs your tap" card in Talk and Chat (gap 9) moves to piece 4, built on
 one approve and skip engine shared with Approvals. Piece 3 leaves its space.
+
+## 10. Clarifications from piece 3 (Nov 30)
+
+Decisions made while building Talk and Chat, from the reviews. Each is the safer reading of the
+contract; he can reverse any of them.
+
+1. **T8, leaving mid sentence.** Words he has not finished (no tap, no end of speech wait) are never
+   sent. Leaving Talk, or the recognizer failing, puts them in Chat's message box, unsent. Utterances
+   he did finish and that are held behind an earlier turn still go, one at a time.
+2. **Held utterances stay separate turns** and go in order; only the last is spoken.
+3. **A dropped stream is an unknown outcome**, not a failure: Talk says the request may have gone
+   through and to check Chat, and nothing held is sent after it (it goes to Chat's box).
+4. **T5 takes back a voice turn still waiting on the phone** behind a typed turn. Once it has gone
+   to the Pi it finishes there, as before.
+5. **Chat to Talk is the forward trip played backwards in time** (the same 650 ms; the curve
+   mirrored, ending where the forward run's last fade ends). With the forward curve played forward
+   the bar would leave the mark column while Chat's text was still readable. A switch mid flight
+   reverses from where the bar is, for the distance left (7.7): toward Chat on the travel curve,
+   toward Talk on the return curve; the side leaving hides quickly and the side coming back shows
+   at once only if it is still visible.
+6. **The bar's path:** across at Talk's height to the mark column while shrinking, then down or up
+   the column. Message text starts right of the column, Talk's words have faded before the bar
+   drops through their band, and Chat's appear after it is in the column.
+7. **Reduce Motion:** the side leaving fades out, then the other fades in; the bar does the same in
+   place. No travel, no loops.
+8. **Listening shows "One moment" until the mic is really open**, so no first words are spoken into
+   a mic that is not yet hearing. Warming the audio session while Talk is visible (4i) is not done:
+   activating it would duck other audio while he is not talking. The phone run measures the delay.
+

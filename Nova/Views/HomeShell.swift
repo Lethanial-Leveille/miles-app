@@ -16,8 +16,12 @@ enum ShellRoute: Hashable {
 // its handshake (tabAppeared and tabGone), so a tapped push or nova:// link waits until this view
 // is on screen. nova://sessions opens Menu, then Sessions.
 //
-// It owns the ChatService (Talk Mode uses the same one) and the in memory stores Menu and Today
-// read. They live as long as this view does, and it is gone on logout or a 401, so every cache
+// It owns the ChatService, the TalkSession that talks into it, and the in memory stores Menu and
+// Today read. It also owns the one light bar (BarLayer), drawn over both sides: Talk and Chat only
+// publish where it goes, and switching moves it between them (continuity rule a). Talk is told
+// to leave (rule T8) whenever it stops being the visible, active screen.
+//
+// The stores They live as long as this view does, and it is gone on logout or a 401, so every cache
 // is dropped then.
 struct HomeShell: View {
     enum Mode: Hashable { case talk, chat }
@@ -29,16 +33,30 @@ struct HomeShell: View {
     @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var sessions = SessionRouter.shared
 
-    @StateObject private var chat = ChatService()
+    @StateObject private var chat: ChatService
+    @StateObject private var talk: TalkSession
     @StateObject private var tasks = TasksTabState()
     @StateObject private var schedule = ScheduleStore()
     @StateObject private var menu = MenuStore()
 
     @State private var mode: Mode
     @State private var path: [ShellRoute]
-    @State private var talking = false
+    // Where the bar is on its trip: 0 in Talk, 1 beside Nova's newest message in Chat
+    @State private var barProgress: CGFloat
+    // A switch made while the last one was still moving reverses from where things are, with
+    // no wait
+    @State private var interrupted = false
+    @State private var lastSwitch = Date.distantPast
+    // The trip under way, so a switch mid flight knows where the bar is and how far it has left
+    @State private var trip = BarTrip()
+    @State private var chatFade = SideFade(from: 0, to: 0)
+    @State private var talkFade = SideFade(from: 1, to: 1)
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    // The coordinate space the bar layer and the debug text frames share
+    static let space = "home"
 
     init() {
         var mode: Mode = AppStorage(wrappedValue: true, Self.talkOpensFirstKey).wrappedValue ? .talk : .chat
@@ -50,6 +68,14 @@ struct HomeShell: View {
         #endif
         _mode = State(initialValue: mode)
         _path = State(initialValue: path)
+        _barProgress = State(initialValue: mode == .chat ? 1 : 0)
+        let shown: CGFloat = mode == .chat ? 1 : 0
+        _chatFade = State(initialValue: SideFade(from: shown, to: shown))
+        _talkFade = State(initialValue: SideFade(from: 1 - shown, to: 1 - shown))
+        // Made once: StateObject keeps the first of each, and Talk must talk into that chat
+        let chat = ChatService()
+        _chat = StateObject(wrappedValue: chat)
+        _talk = StateObject(wrappedValue: TalkSession(chat: chat))
     }
 
     var body: some View {
@@ -57,18 +83,30 @@ struct HomeShell: View {
             ZStack {
                 Theme.background.ignoresSafeArea()
 
-                TalkHome(isVisible: mode == .talk && !covered, isBusy: chat.isResponding) { talking = true }
+                TalkHome(session: talk, chat: chat)
                     .opacity(mode == .talk ? 1 : 0)
-                    .animation(fade(reveals: mode == .talk, delayed: Theme.Motion.talkReveal), value: mode)
+                    .animation(talkFade.animation(reduceMotion: reduceMotion), value: mode)
                     .allowsHitTesting(mode == .talk)
                     .accessibilityHidden(mode != .talk)
 
-                ChatView(service: chat, isVisible: mode == .chat && !covered)
+                ChatView(service: chat, isVisible: mode == .chat && !covered && scenePhase != .background)
                     .opacity(mode == .chat ? 1 : 0)
-                    .animation(fade(reveals: mode == .chat, delayed: Theme.Motion.chatReveal), value: mode)
+                    .animation(chatFade.animation(reduceMotion: reduceMotion), value: mode)
                     .allowsHitTesting(mode == .chat)
                     .accessibilityHidden(mode != .chat)
             }
+            .coordinateSpace(name: Self.space)
+            .overlayPreferenceValue(BarSlotKey.self) { slots in
+                GeometryReader { proxy in
+                    barLayer(slots: slots, proxy: proxy)
+                }
+            }
+            #if DEBUG
+            .onPreferenceChange(MessageTextFramesKey.self) { frames in
+                BarTravelRecorder.shared.chatFrames = frames.chat
+                BarTravelRecorder.shared.talkFrames = frames.talk
+            }
+            #endif
             .novaHeaderBar { header }
             .toolbar(.hidden, for: .navigationBar)
             .background(NavigationSwipeBackHook())
@@ -83,6 +121,10 @@ struct HomeShell: View {
         .environmentObject(schedule)
         .environmentObject(menu)
         .tint(Theme.accent)
+        #if DEBUG
+        // Outside the stack, so the UI tests can read it with a screen pushed over Home
+        .overlay(alignment: .bottomLeading) { FakeTalkProbe(session: talk) }
+        #endif
         // A tap on a MILES push, or nova://session/<id>, lands here: the request, the problem in
         // full, or the session. One sheet, held by PushRouter until this view is on screen.
         .sheet(item: push.presentedBinding) { shown in
@@ -96,17 +138,28 @@ struct HomeShell: View {
                 SessionView(sessionID: id)
             }
         }
-        // Talk Mode, as the waveform button in Chat used to open it
-        .fullScreenCover(isPresented: $talking) {
-            TalkView(chat: chat)
+        // Talk listens only while it is the visible, active screen (T8)
+        .onChange(of: talkIsLive) { _, live in
+            if !live { talk.leave() }
+        }
+        // Nobody touches the screen in a spoken conversation, so it must not lock mid answer
+        .onChange(of: talk.phase) { _, phase in
+            UIApplication.shared.isIdleTimerDisabled = phase != .ready
         }
         .task { await push.tabAppeared() }
-        .onDisappear { push.tabGone() }
+        .onDisappear {
+            push.tabGone()
+            // Logout or a 401 takes Home away mid turn: the mic and the voice go with it
+            talk.leave()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         // nova://sessions. Checked on appear too, for a link that arrived before the login did.
         .onAppear { showListIfAsked() }
         .onChange(of: sessions.wantsList) { showListIfAsked() }
         #if DEBUG
         .task(id: path) { await reportSwipeIfAsked() }
+        .task { await driveSwitchIfAsked() }
+        .task { await driveTalkIfAsked() }
         #endif
     }
 
@@ -118,23 +171,142 @@ struct HomeShell: View {
             HStack(spacing: Theme.Space.gap) {
                 RoundIconButton(.today, accessibilityLabel: "Today", style: .glass) { show(.today) }
                 Spacer(minLength: 0)
-                GlassSwitch([Mode.talk, .chat], selection: $mode) { $0 == .talk ? "Talk" : "Chat" }
+                GlassSwitch([Mode.talk, .chat], selection: switchBinding) { $0 == .talk ? "Talk" : "Chat" }
                 Spacer(minLength: 0)
                 RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass) { show(.menu) }
             }
         }
     }
 
-    // The side coming in waits a beat so the other can leave first; Reduce Motion is a plain
-    // crossfade with no wait. Every change is state driven, so a second tap mid fade retargets.
-    private func fade(reveals: Bool, delayed: Animation) -> Animation {
-        if reduceMotion { return Theme.Motion.crossfade }
-        return reveals ? delayed : Theme.Motion.contentHide
+    // Each side's fade for the switch under way. The side coming in waits a beat so the other
+    // can leave first, and each side leaves on the mirror of its arrival, so Chat to Talk is Talk
+    // to Chat played backwards. A switch mid flight reverses at once from where things are: the
+    // side leaving goes quickly, and the side coming back shows at once only if it is still
+    // visible, otherwise it waits as usual, so the bar is never over readable text.
+    private func fades(toChat: Bool, at now: Date) -> (chat: SideFade, talk: SideFade) {
+        typealias M = Theme.Motion
+        let chatNow = chatFade.value(at: now), talkNow = talkFade.value(at: now)
+        let readable = Theme.Motion.readableOpacity
+        if toChat {
+            return (SideFade(from: chatNow, to: 1, start: now,
+                             delay: interrupted && chatNow >= readable ? 0 : M.chatRevealDelay,
+                             duration: M.chatFadeDuration),
+                    SideFade(from: talkNow, to: 0, start: now, delay: 0,
+                             duration: interrupted ? M.interruptedHide : M.talkFadeDuration))
+        }
+        return (SideFade(from: chatNow, to: 0, start: now, delay: 0,
+                         duration: interrupted ? M.interruptedHide : M.chatFadeDuration),
+                SideFade(from: talkNow, to: 1, start: now,
+                         delay: interrupted && talkNow >= readable ? 0 : M.talkRevealDelay,
+                         duration: M.talkFadeDuration))
     }
 
-    // Menu, Today, a pushed screen or Talk Mode is over the home screen. Chat's mic and keyboard
-    // are put away then, the draft stays, and Talk's bar stops its loop.
-    private var covered: Bool { !path.isEmpty || talking }
+    // The switch sets the mode through here, so the bar's trip and the fades start in the same
+    // update
+    private var switchBinding: Binding<Mode> {
+        Binding(get: { mode }, set: { switchTo($0) })
+    }
+
+    private func switchTo(_ new: Mode) {
+        guard new != mode else { return }
+        let now = Date()
+        interrupted = now.timeIntervalSince(lastSwitch) < Theme.Motion.switchSettles
+        lastSwitch = now
+        let toChat = new == .chat
+        (chatFade, talkFade) = fades(toChat: toChat, at: now)
+        mode = new
+        #if DEBUG
+        BarTravelRecorder.shared.begin(chat: chatFade, talk: talkFade, interrupted: interrupted)
+        #endif
+        let target: CGFloat = toChat ? 1 : 0
+        let animation: Animation
+        if reduceMotion {
+            animation = Theme.Motion.reducedBar
+            trip = BarTrip()
+        } else if interrupted {
+            // From where the bar is now, for only the distance left (7.7): toward Chat on the
+            // travel curve, toward Talk on the return curve after the same short wait, so the
+            // bar stays in the mark column while Chat's text fades
+            let from = trip.progress(at: now)
+            let duration = max(Theme.Motion.barTravelDuration * Double(abs(target - from)), 0.01)
+            if toChat {
+                animation = Theme.Motion.barRemaining(duration)
+                trip = BarTrip(from: from, to: target, start: now, delay: 0, duration: duration, mirrored: false)
+            } else {
+                animation = Theme.Motion.barReturnRemaining(duration)
+                trip = BarTrip(from: from, to: target, start: now, delay: Theme.Motion.barReturnDelay,
+                               duration: duration, mirrored: true)
+            }
+        } else if toChat {
+            animation = Theme.Motion.bar
+            trip = BarTrip(from: 0, to: 1, start: now, delay: 0,
+                           duration: Theme.Motion.barTravelDuration, mirrored: false)
+        } else {
+            animation = Theme.Motion.barReturn
+            trip = BarTrip(from: 1, to: 0, start: now, delay: Theme.Motion.barReturnDelay,
+                           duration: Theme.Motion.barTravelDuration, mirrored: true)
+        }
+        withAnimation(animation) { barProgress = target }
+    }
+
+    // Where the bar is on a trip at a moment, from the trip's own curve, for a switch mid flight
+    private struct BarTrip {
+        var from: CGFloat = 0
+        var to: CGFloat = 0
+        var start = Date.distantPast
+        var delay: Double = 0
+        var duration: Double = Theme.Motion.barTravelDuration
+        // The return trip plays the forward curve backwards in time
+        var mirrored = false
+
+        func progress(at date: Date) -> CGFloat {
+            let t = CGFloat((date.timeIntervalSince(start) - delay) / duration)
+            guard t > 0 else { return from }
+            guard t < 1 else { return to }
+            let eased = mirrored ? BarTravel.curve(0.7, 0, 0.7, 0.2, at: t) : BarTravel.curve(0.3, 0.8, 0.3, 1, at: t)
+            return from + (to - from) * eased
+        }
+    }
+
+    // Menu, Today, a pushed screen or a sheet from a push is over the home screen. Chat's mic
+    // and keyboard are put away then, the draft stays, and the bar stops its loop.
+    private var covered: Bool { !path.isEmpty || push.presented != nil }
+
+    // Talk may hold the mic only while it shows, nothing covers it and the app is in front.
+    // Inactive is not leaving: the mic permission alert, Control Center and the notification
+    // pull down all make the scene inactive for a moment, and the first tap must survive the
+    // permission alert it raises. Locking and backgrounding both reach .background.
+    private var talkIsLive: Bool { mode == .talk && !covered && scenePhase != .background }
+
+    // MARK: The bar
+
+    private func barLayer(slots: [BarSlot: Anchor<CGRect>], proxy: GeometryProxy) -> some View {
+        let talkFrame = slots[.talk].map { proxy[$0] }
+        var markerFrame = slots[.marker].map { proxy[$0] }
+        // The newest message's row can be unloaded far up a long thread; the bar then rests at
+        // the bottom edge of the thread, in the mark column
+        if markerFrame == nil, let thread = slots[.thread].map({ proxy[$0] }) {
+            markerFrame = CGRect(x: thread.minX + Theme.Chat.sideInset,
+                                 y: thread.maxY - Theme.Glass.edgeFade - Theme.Bar.markerHeight,
+                                 width: Theme.Bar.markerWidth, height: Theme.Bar.markerHeight)
+        }
+        // A marker scrolled out of the visible thread, either way, rests at its bottom edge (7.6)
+        if let marker = markerFrame, let thread = slots[.thread].map({ proxy[$0] }) {
+            let inset = Theme.Glass.edgeFade
+            let top = thread.minY + inset
+            let bottom = thread.maxY - inset - marker.height
+            if bottom > top, marker.minY < top || marker.minY > bottom {
+                markerFrame = CGRect(x: marker.minX, y: bottom, width: marker.width, height: marker.height)
+            }
+        }
+        var layer = BarLayer(progress: barProgress, talkFrame: talkFrame, markerFrame: markerFrame,
+                             talkState: LightBarState.forTalk(talk.phase), isPaused: covered,
+                             level: { [talk] in talk.level })
+        #if DEBUG
+        layer.recorder = BarTravelRecorder.shared
+        #endif
+        return layer
+    }
 
     private func show(_ route: ShellRoute) {
         // A keyboard left open in Chat would sit over the screen being pushed
@@ -188,6 +360,31 @@ struct HomeShell: View {
         case "settings":  return (fallback, [.menu, .settings])
         case "history":   return (fallback, [.menu, .history])
         default:          return (fallback, [])
+        }
+    }
+
+    // -novaDriveSwitch: switches on a timer for the screen recordings, both ways, then once
+    // interrupted mid flight, so every video shows the same moves
+    // Only on the fixtures, so a recording never reaches the real server
+    private func driveSwitchIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-novaDriveSwitch"), NovaFixtures.isActive else { return }
+        let steps: [(Double, Mode)] = [(2, .chat), (2, .talk), (2, .chat), (0.3, .talk), (2, .chat), (0.25, .talk)]
+        for (wait, target) in steps {
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            switchTo(target)
+        }
+    }
+
+    // -novaDriveTalk: taps Talk through a whole turn on a timer for the recordings: listen at
+    // 1.5 s, send at 4 s (Thinking, then Speaking when the fixture answers)
+    // Only with the fake mic on the fixtures, so it never opens the real mic or sends a real turn
+    private func driveTalkIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-novaDriveTalk"),
+              NovaFixtures.isActive, FakeTalk.isOn else { return }
+        for wait in [1.5, 2.5] {
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            guard talkIsLive else { return }
+            talk.tap()
         }
     }
 

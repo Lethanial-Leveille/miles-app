@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var authManager: AuthManager
     @AppStorage("autoSendOnStop") private var autoSend = false
+    @AppStorage(TalkHome.captionsKey) private var talkCaptions = true
     @State private var systemStatus: SystemStatus?
     @State private var statusIsLoading = true
     @State private var statusError: String?
@@ -95,6 +96,7 @@ struct SettingsView: View {
 
                     sectionLabel("VOICE")
                     autoSendRow
+                    talkCaptionsRow
 
                     sectionLabel("ACCOUNT")
                     logoutRow
@@ -277,6 +279,33 @@ struct SettingsView: View {
             Toggle("", isOn: $autoSend)
                 .labelsHidden()
                 .tint(Theme.accent)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) { rowDivider }
+    }
+
+    // Her reply as subtitles in Talk; off leaves only the bar
+    private var talkCaptionsRow: some View {
+        HStack(spacing: 14) {
+            ringIcon("captions.bubble", color: Theme.accent)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("TALK CAPTIONS")
+                    .novaFont(12, weight: .medium, design: .monospaced)
+                    .foregroundColor(Theme.textPrimary)
+                    .tracking(1)
+                Text("Show Nova's reply as subtitles while she speaks")
+                    .novaFont(10, design: .monospaced)
+                    .foregroundColor(Theme.textMuted)
+            }
+
+            Spacer()
+
+            Toggle("", isOn: $talkCaptions)
+                .labelsHidden()
+                .tint(Theme.accent)
+                .accessibilityLabel("Talk captions")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)

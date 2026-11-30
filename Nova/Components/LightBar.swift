@@ -10,11 +10,14 @@ struct LightBar: View {
     let state: LightBarState
     // 0 to 1. Read every frame while listening or speaking, ignored otherwise.
     var level: () -> Float = { .zero }
+    // Stops the loop while nobody can see the bar, such as under a pushed screen
+    var isPaused: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Raw loudness jumps every buffer; a bar that followed it exactly would flicker
     @State private var smoother = LevelSmoother()
+    @State private var history = LevelHistory()
 
     var body: some View {
         Group {
@@ -34,7 +37,7 @@ struct LightBar: View {
     private typealias Bar = Theme.Bar
 
     private var barBody: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops)) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || !state.loops || isPaused)) { context in
             let look = look(at: context.date)
             ZStack(alignment: .top) {
                 // The light the bar throws behind itself
@@ -92,7 +95,8 @@ struct LightBar: View {
             ForEach(Bar.reflectionHeights.indices, id: \.self) { i in
                 Capsule()
                     .fill(Theme.accent)
-                    .frame(width: Bar.reflectionWidth, height: Bar.reflectionHeights[i])
+                    // One height for every tick: the waveform's shape comes from the level alone
+                    .frame(width: Bar.reflectionWidth, height: Self.reflectionMax)
                     .scaleEffect(x: 1, y: look.reflectionScale(i), anchor: .top)
             }
         }
@@ -113,7 +117,7 @@ struct LightBar: View {
 
     private static let reflectionMax = Bar.reflectionHeights.max() ?? Bar.glowHeight
     // The bar sits centred in its halo
-    private static let barTop = (Bar.glowHeight - Bar.height) / 2
+    static let barTop = (Bar.glowHeight - Bar.height) / 2
     static let frameHeight = barTop + Bar.height + Bar.reflectionGap + reflectionMax
     // The bands drawn for the travelling light: the one crossing now and the one coming next
     private static let sweepTiles = [0, 1]
@@ -155,13 +159,15 @@ struct LightBar: View {
         func apply(_ spec: Bar.Look, fill: Color, t: CGFloat) -> Look {
             var look = Look()
             look.fill = fill
-            look.scaleX = still ? 1 : lerp(spec.scaleX, t)
+            // Inward: the width and the halo start full and draw in as the level rises
+            let shape = spec.inward ? 1 - t : t
+            look.scaleX = still ? 1 : lerp(spec.scaleX, shape)
             look.scaleY = still ? 1 : lerp(spec.scaleY, t)
             look.opacity = lerp(spec.opacity, Double(t))
             look.glowRadius = spec.glowRadius
             look.glowOpacity = spec.glowOpacity
             look.haloOpacity = still ? spec.halo.upperBound : lerp(spec.halo, Double(t))
-            look.haloScale = still ? 1 : lerp(spec.haloScale, t)
+            look.haloScale = still ? 1 : lerp(spec.haloScale, shape)
             return look
         }
 
@@ -173,7 +179,7 @@ struct LightBar: View {
         case .listening:
             var look = apply(Bar.listening, fill: Theme.accentBright, t: loud)
             look.reflectionOpacity = Bar.reflectionOpacity
-            look.reflection = reflection(loudness: loud, time: time, still: still)
+            look.reflection = waveform(loudness: loud, at: time, still: still)
             return look
 
         case .thinking:
@@ -185,7 +191,7 @@ struct LightBar: View {
         case .speaking:
             var look = apply(Bar.speaking, fill: Theme.accentBright, t: loud)
             look.reflectionOpacity = Bar.reflectionOpacity
-            look.reflection = reflection(loudness: loud, time: time, still: still)
+            look.reflection = waveform(loudness: loud, at: time, still: still)
             return look
 
         case .asleep:
@@ -196,14 +202,13 @@ struct LightBar: View {
         }
     }
 
-    // Each reflection bar rests low and rises with the level, each swaying on its own pace
-    private func reflection(loudness: CGFloat, time: TimeInterval, still: Bool) -> [CGFloat] {
-        Bar.reflectionPeriods.map { period in
-            if still { return Bar.reflectionStill }
-            let phase = time.truncatingRemainder(dividingBy: period) / period
-            let sway = 1 - Bar.reflectionSway + Bar.reflectionSway * CGFloat(sin(2 * .pi * phase))
-            return lerp(Bar.reflectionRest...1, loudness * sway)
-        }
+    // The ticks under the bar are a real waveform: the level as it was over the last moments,
+    // one tick per sample, newest on the right. Silence leaves them resting low.
+    private func waveform(loudness: CGFloat, at time: TimeInterval, still: Bool) -> [CGFloat] {
+        let count = Bar.reflectionHeights.count
+        if still { return Array(repeating: Bar.reflectionStill, count: count) }
+        history.record(loudness, at: time, keeping: count)
+        return history.samples(count).map { lerp(Bar.reflectionRest...1, $0) }
     }
 }
 
@@ -221,3 +226,22 @@ private final class LevelSmoother {
         return value
     }
 }
+
+// The level as it was, sampled every Theme.Bar.waveformInterval, for the waveform
+private final class LevelHistory {
+    private var values: [CGFloat] = []
+    private var last: TimeInterval = 0
+
+    func record(_ level: CGFloat, at time: TimeInterval, keeping count: Int) {
+        guard time - last >= Theme.Bar.waveformInterval || values.isEmpty else { return }
+        last = time
+        values.append(level)
+        if values.count > count { values.removeFirst(values.count - count) }
+    }
+
+    // Oldest first, padded with silence on the left until there is enough history
+    func samples(_ count: Int) -> [CGFloat] {
+        Array(repeating: 0, count: max(0, count - values.count)) + values
+    }
+}
+

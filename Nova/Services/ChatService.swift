@@ -24,6 +24,19 @@ final class ChatService: ObservableObject {
     @Published private(set) var turnStartedAt: Date? = nil
     // Bumped once per reply, a clean trigger for the haptic that history loading will never fire
     @Published private(set) var replyCount = 0
+    // Words Talk could not send for him (he left mid sentence, or the mic stopped), waiting to
+    // go into Chat's message box unsent. ChatView takes them and clears this.
+    @Published var pendingDraft: String?
+
+    func offerDraft(_ words: String) {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        pendingDraft = [pendingDraft, words].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    // Whether the last finished turn also made an approval request, for Talk's note about a
+    // turn it stopped waiting for
+    private(set) var lastTurnMadeRequest = false
 
     // Nova reads the last 20 messages from every device on each turn, so show her that much
     private let recentContextCount = 20
@@ -69,6 +82,7 @@ final class ChatService: ObservableObject {
         isResponding = true
         stage = nil
         errorMessage = nil
+        lastTurnMadeRequest = false
         defer {
             isTyping = false
             isResponding = false
@@ -114,6 +128,7 @@ final class ChatService: ObservableObject {
 
                 case .done(let final, let proposalReceipt, let link):
                     proposalReceipts[channel] = proposalReceipt
+                    lastTurnMadeRequest = proposalReceipt != nil
                     // The canonical text, exactly as it went into history, including the lines
                     // the backend adds in code. An empty one is a real answer: not meant for her.
                     let trimmed = final.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,6 +173,7 @@ final class ChatService: ObservableObject {
             let result = try await APIService.chat(turn)
             let reply = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             proposalReceipts[turn.channel] = result.proposalReceipt
+            lastTurnMadeRequest = result.proposalReceipt != nil
             connection = .online
             messages.append(ChatMessage(id: UUID(), role: .nova, text: reply, link: result.link))
             replyCount += 1

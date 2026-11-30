@@ -232,6 +232,10 @@ enum Theme {
         static let height: CGFloat         = 10
         static let markerWidth: CGFloat    = 18
         static let markerHeight: CGFloat   = 4
+        // The glow the bar carries as it leaves Talk, easing to the marker's on arrival
+        static let travelGlowRadius: CGFloat = 14
+        // The part of the trip over which the live bar fades into the travelling one
+        static let travelHandover: CGFloat = 0.15
         // The soft light the bar throws behind itself
         static let glowWidth: CGFloat      = 280
         static let glowHeight: CGFloat     = 70
@@ -241,13 +245,9 @@ enum Theme {
         static let reflectionWidth: CGFloat   = 3
         static let reflectionSpacing: CGFloat = 7
         static let reflectionOpacity: Double  = 0.3
-        // Each reflection bar has its own pace, from the mockup, so they never move as one block
-        static let reflectionPeriods: [Double] = [0.9, 0.7, 1.1, 0.8, 1.0, 0.75, 0.95, 0.85, 0.7, 1.05, 0.9]
         // A reflection bar at rest, as a fraction of its height; and with Reduce Motion on
         static let reflectionRest: CGFloat  = 0.25
         static let reflectionStill: CGFloat = 0.6
-        // How far each reflection bar sways on its own pace, as a fraction of its rise
-        static let reflectionSway: CGFloat  = 0.4
 
         // The soft light behind the bar: its brightness at the centre, and where it fades out
         // (as a fraction of the ellipse's size)
@@ -276,7 +276,9 @@ enum Theme {
         static let markerCoreOpacity: Double  = 0.4
 
         // What each state looks like. A range runs from the bar at rest (or silent) to the bar
-        // at the top of its breath (or loudest).
+        // at the top of its breath (or loudest). An inward look runs its width and halo the other
+        // way: louder pulls the bar in toward its centre (his voice going in), where an outward
+        // one grows with the level (hers coming out).
         struct Look {
             var scaleX: ClosedRange<CGFloat> = 1...1
             var scaleY: ClosedRange<CGFloat> = 1...1
@@ -285,15 +287,88 @@ enum Theme {
             var glowOpacity: Double
             var halo: ClosedRange<Double> = 0...0
             var haloScale: ClosedRange<CGFloat> = 1...1
+            var inward = false
         }
         static let ready = Look(scaleX: 0.90...0.96, opacity: 0.55...0.8,
                                 glowRadius: 5, glowOpacity: 0.4, halo: 0.25...0.25)
-        static let listening = Look(scaleX: 0.82...1.08, glowRadius: 12, glowOpacity: 0.9,
-                                    halo: 0.45...0.9, haloScale: 0.9...1.12)
+        // His voice pulls the bar in and draws its halo close; hers pushes both outward, brighter
+        static let listening = Look(scaleX: 0.8...1, scaleY: 1...1.25, glowRadius: 9, glowOpacity: 0.75,
+                                    halo: 0.4...0.7, haloScale: 0.8...1, inward: true)
         static let thinking = Look(glowRadius: 7, glowOpacity: 0.5, halo: 0.35...0.35)
-        static let speaking = Look(scaleX: 0.92...1.06, scaleY: 1...1.5, glowRadius: 14, glowOpacity: 1,
-                                   halo: 0.6...1, haloScale: 0.95...1.1)
+        static let speaking = Look(scaleX: 1...1.2, scaleY: 1...1.6, glowRadius: 18, glowOpacity: 1,
+                                   halo: 0.7...1, haloScale: 1...1.4)
+        // The waveform under the bar: one bar per sample of the level, newest on the right,
+        // taken this often
+        static let waveformInterval: Double = 0.06
         static let asleep = Look(glowRadius: 3, glowOpacity: 0.25)
+    }
+
+    // MARK: Chat
+
+    // The thread's layout (Chat2)
+    enum Chat {
+        // The thread's sides, as in the mockup
+        static let sideInset: CGFloat = 20
+        static let rowSpacing: CGFloat = 18
+        static let bubbleMaxWidth: CGFloat = 270
+        static let bubblePaddingH: CGFloat = 16
+        static let bubblePaddingV: CGFloat = 12
+        // The mark column: the mark, then this gap, then the text
+        static let markerGap: CGFloat = 12
+        // Puts the mark level with the middle of the first line of body text
+        static let markerTop: CGFloat = 10
+        // Where every line of message text starts, right of the mark column. The bar travels
+        // down the column left of it.
+        static let textLeading: CGFloat = sideInset + Bar.markerWidth + markerGap
+        // A pause this long between messages starts a new group under its own timestamp
+        static let groupGap: TimeInterval = 30 * 60
+        // A reply slower than this shows how long it has been
+        static let clockDelay: TimeInterval = 3
+        // Send with nothing to send
+        static let sendDisabledOpacity: Double = 0.35
+        // How near the bottom still counts as reading the newest message
+        static let followSlack: CGFloat = 60
+    }
+
+    // MARK: Talk
+
+    // The timings of a spoken turn, and the one place to tune them
+    enum Talk {
+        // No words at all for this long after listening starts returns Talk to Ready (T6)
+        static let idleTimeout: Double = 8
+        // A pause this long after his last words ends his turn
+        static let endOfSpeech: Double = 1.2
+        // How long the note about an earlier request stays up
+        static let noteDuration: Double = 4
+        // How long a press counts as the long press that stops everything (T5)
+        static let longPress: Double = 0.5
+        // Space between the bar and the words below it
+        static let barToText: CGFloat = 44
+        // The band at the bottom of Talk kept for the pinned approval card (piece 4)
+        static let pinnedReserve: CGFloat = 0
+        // Where the top of the bar's frame sits, as a fraction of the Talk area's height, so the
+        // words have room under it at every text size
+        static let barHeightFraction: CGFloat = 0.2
+        // Talk's words keep the mockup's 28 point sides
+        static let sideInset: CGFloat = 28
+        static let hintBottom: CGFloat = 16
+        // His live words show at most this many lines (the newest); his words while she works
+        // at most this many; her subtitles this many lines at a time
+        static let liveLines = 3
+        static let settledLines = 2
+        static let captionLines = 2
+        // Lines are broken a little short of the full width, so the view never wraps a caption
+        // the breaker measured as fitting onto a third line
+        static let wrapSafety: CGFloat = 0.94
+        // His words while she works, dimmed below the live words
+        static let settledOpacity: Double = 0.6
+        // How often the subtitles check her voice's progress
+        static let captionRefresh: Double = 0.1
+        // Her speaking rate in characters a second, the stand in until her voice's length is
+        // known (ElevenLabs at its default pace)
+        static let speechRate: Double = 15
+        // Room for the hint at the bottom, so a hint appearing never moves anything
+        static let hintHeight: CGFloat = 20
     }
 
     // MARK: Motion
@@ -308,6 +383,30 @@ enum Theme {
         // The bar travelling between Talk and the newest Nova message
         static let barTravelDuration: Double = 0.65
         static let bar = Animation.timingCurve(0.3, 0.8, 0.3, 1, duration: barTravelDuration)
+        // Chat to Talk is the exact reverse in time: the same curve played backwards, ending
+        // where the forward run's last fade ends, so the bar leaves the marker slot only once
+        // Chat has faded out
+        static let barReturnDelay: Double = chatRevealDelay + chatFadeDuration - barTravelDuration
+        static let barReturn = Animation.timingCurve(0.7, 0, 0.7, 0.2, duration: barTravelDuration)
+            .delay(barReturnDelay)
+        // Talk's words fading in and out at their spot, and a subtitle giving way to the next
+        static let talkWords = Animation.easeInOut(duration: 0.3)
+        static let caption = Animation.easeInOut(duration: 0.25)
+        // A switch mid flight: the same curves, for only the distance left
+        static func barRemaining(_ duration: Double) -> Animation {
+            .timingCurve(0.3, 0.8, 0.3, 1, duration: max(duration, 0.01))
+        }
+        static func barReturnRemaining(_ duration: Double) -> Animation {
+            .timingCurve(0.7, 0, 0.7, 0.2, duration: max(duration, 0.01)).delay(barReturnDelay)
+        }
+        // One side of Talk and Chat fading, ease in out
+        static func sideFade(duration: Double, delay: Double) -> Animation {
+            .easeInOut(duration: duration).delay(delay)
+        }
+        // The side leaving when a switch comes mid flight
+        static let interruptedHide: Double = 0.12
+        // Below this opacity a line is a ghost, not something to read
+        static let readableOpacity: CGFloat = 0.15
 
         // Talk and Chat crossfade. The incoming side waits, so the bar leads.
         static let chatRevealDelay: Double = 0.35
@@ -317,6 +416,11 @@ enum Theme {
         static let chatReveal = Animation.easeInOut(duration: chatFadeDuration).delay(chatRevealDelay)
         static let talkReveal = Animation.easeInOut(duration: talkFadeDuration).delay(talkRevealDelay)
         static let contentHide = Animation.easeInOut(duration: talkFadeDuration)
+        // How long after a switch everything has arrived; a switch sooner reverses mid flight
+        static let switchSettles: Double = chatRevealDelay + chatFadeDuration
+        // Each side leaves on the mirror of its own arrival
+        static let talkHide = Animation.easeInOut(duration: talkFadeDuration)
+        static let chatHide = Animation.easeInOut(duration: chatFadeDuration)
         // The switch pill sliding under Talk or Chat
         static let switchPillDuration: Double = 0.45
         static let switchPill = Animation.timingCurve(0.3, 0.8, 0.3, 1, duration: switchPillDuration)
@@ -343,7 +447,14 @@ enum Theme {
         // The bar changing from one state to the next (its colour and glow)
         static let barStateChange = Animation.easeInOut(duration: 0.4)
         // With Reduce Motion on, every change is a plain crossfade of this length
-        static let crossfade = Animation.easeInOut(duration: 0.3)
+        static let crossfadeDuration: Double = 0.3
+        static let crossfade = Animation.easeInOut(duration: crossfadeDuration)
+        // The bar's step with Reduce Motion: linear, so its two halves match the fades' halves
+        static let reducedBar = Animation.linear(duration: crossfadeDuration)
+        // Switching Talk and Chat with Reduce Motion: half the crossfade out, then half in
+        static func reducedStep(after: Bool) -> Animation {
+            .easeInOut(duration: crossfadeDuration / 2).delay(after ? crossfadeDuration / 2 : 0)
+        }
         // Pressed buttons
         static let press = quick
     }
