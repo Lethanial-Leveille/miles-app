@@ -1,70 +1,61 @@
 import SwiftUI
 
-// One session as a conversation, drawn with the main chat's own thread, markdown and typing ring.
-// While it is open he can reply or close it; once it is closed or missed it is read only, with
-// the summary on top of the thread.
+// Night2: one session as a conversation, drawn like Chat (Nova's lines with their small lit marks,
+// his replies as raised bubbles) under a glass header with Close. For the nightly review a live
+// progress bar sits under the header: done over all of today's task rows, the same rows Today
+// shows (contract 7.8). While it is open he can reply or close it; once it is closed or missed it
+// is read only, with the summary on top of the thread.
+//
+// "Tomorrow's must dos" and Confirm plan are hidden: the Pi has no structured plan route, so the
+// plan stays in the conversation (gap 5.6). Close is the existing close and summarize.
 struct SessionView: View {
     @StateObject private var service: SessionService
+    @EnvironmentObject private var tasks: TasksTabState
     @State private var inputText = ""
     @State private var confirmingClose = false
     @FocusState private var typing: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
     init(sessionID: Int) {
         _service = StateObject(wrappedValue: SessionService(sessionID: sessionID))
+    }
+
+    private var isNightly: Bool { service.session?.type == "nightly_review" }
+
+    // Counted from the tasks store, so a finish or an untick made anywhere in the app changes it
+    private var progress: NightProgress {
+        NightProgress.state(overview: tasks.overview, loadError: tasks.loadError, heading: tasks.heading)
     }
 
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                ScreenHeader(title: service.session?.typeTitle ?? "Session") {
-                    if service.isOpen {
-                        Button {
-                            confirmingClose = true
-                        } label: {
-                            if service.isClosing {
-                                ProgressView().tint(Theme.accent)
-                            } else {
-                                Text("CLOSE")
-                                    .novaFont(10, weight: .bold, design: .monospaced)
-                                    .foregroundColor(Theme.accent)
-                            }
-                        }
-                        .disabled(service.isClosing || service.isResponding)
-                    }
-                }
-
-                if let session = service.session {
-                    purposeBar(session)
-                }
-
-                thread
-
-                if let error = service.errorMessage {
-                    Text(error)
-                        .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                }
-
-                divider
-
-                if service.isOpen {
-                    inputBar
-                } else if !service.isLoading {
-                    Text(readOnlyLabel)
-                        .novaFont(10, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
-                        .tracking(2)
-                        .padding(.vertical, 14)
-                }
-            }
+            threadView
+                .novaScrollEdgeFade()
+                .novaHeaderBar { header }
+                .novaMessageBar { bottomBar }
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { await service.load() }
-        .sensoryFeedback(.impact(weight: .light), trigger: service.replyCount)
+        // Every load of today's tasks: when the review opens, when the app comes back, after each
+        // reply (Nova may have finished something), and when the Pi's day turns over
+        .task(id: isNightly) {
+            guard isNightly else { return }
+            await tasks.load()
+        }
+        .task(id: isNightly) {
+            guard isNightly else { return }
+            await reloadAtEachNewDay()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, isNightly { Task { await tasks.load() } }
+        }
+        .onChange(of: service.replyCount) { _, _ in
+            if isNightly { Task { await tasks.load() } }
+        }
         .confirmationDialog("Close this session?", isPresented: $confirmingClose, titleVisibility: .visible) {
             Button("Close and summarize") {
                 Task { await service.close() }
@@ -75,115 +66,168 @@ struct SessionView: View {
         }
     }
 
-    private var readOnlyLabel: String {
-        switch service.session?.status {
-        case "missed": return "MISSED  READ ONLY"
-        default:       return "CLOSED  READ ONLY"
+    // The Pi's day starts at 4am. A review left open past it reads the new day's rows.
+    private func reloadAtEachNewDay() async {
+        while !Task.isCancelled {
+            let next = NightProgress.nextDayStart(after: Date())
+            let wait = max(next.timeIntervalSinceNow, 1)
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            await tasks.load()
         }
     }
 
-    private var divider: some View {
-        Rectangle()
-            .frame(height: 1)
-            .foregroundColor(Theme.textMuted.opacity(0.18))
-    }
+    // MARK: Header
 
-    private func purposeBar(_ session: Session) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let title = session.title {
-                Text(title)
-                    .novaFont(14, weight: .medium)
-                    .foregroundColor(Theme.textPrimary)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            ScreenHeader(title: service.session?.typeTitle ?? "Session", padded: false) {
+                if service.isOpen {
+                    PillButton(service.isClosing ? "Closing" : "Close", kind: .secondary, fillsWidth: false) {
+                        confirmingClose = true
+                    }
+                    .disabled(service.isClosing || service.isResponding)
+                    .accessibilityIdentifier("session.close")
+                }
             }
-            Text(session.purpose)
-                .novaFont(13)
-                .foregroundColor(Theme.textMuted)
-            if let day = session.forDay {
-                Text(SessionTime.dayText(day))
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
+            if isNightly {
+                NightProgressView(state: progress, refreshFailed: tasks.refreshFailed) {
+                    Task { await tasks.retry() }
+                }
+                .padding(.horizontal, Theme.Space.cardPadding / 2)
+                .padding(.top, Theme.Space.buttonGap - 2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
     }
 
-    private var thread: some View {
+    // MARK: Thread
+
+    private var threadView: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    if let session = service.session, !session.isOpen || service.refusedAsClosed {
-                        summaryCard(session)
+                LazyVStack(alignment: .leading, spacing: Theme.Chat.rowSpacing) {
+                    if let session = service.session {
+                        purpose(session)
+                        if !session.isOpen || service.refusedAsClosed {
+                            summaryCard(session)
+                        }
                     }
 
-                    ForEach(service.messages) { message in
-                        ThreadMessage(message: message)
+                    let messages = service.messages
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        if ChatTimestamp.startsGroup(message, after: index > 0 ? messages[index - 1] : nil) {
+                            ChatTimestamp(date: message.timestamp)
+                        }
+                        ChatMessageRow(message: message)
                             .id(message.id)
                     }
 
                     if service.isTyping {
-                        NovaTypingIndicator(startedAt: service.turnStartedAt ?? Date(), stage: service.stage)
+                        ChatWorkingRow(startedAt: service.turnStartedAt ?? Date(), stage: service.stage)
                             .id("typing")
                     }
 
                     if service.isLoading {
-                        ProgressView().tint(Theme.accent).padding(.top, 40)
+                        // First load of this session: the shape of Nova's first line
+                        VStack(alignment: .leading, spacing: 10) {
+                            PlaceholderBar(width: 240)
+                            PlaceholderBar(width: 170)
+                        }
+                        .padding(.leading, Theme.Chat.textLeading - Theme.Chat.sideInset)
                     }
 
                     Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(.top, 12)
+                .padding(.horizontal, Theme.Chat.sideInset)
             }
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { typing = false }
-            .onChange(of: service.messages.count) {
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") }
+            .onChange(of: service.messages.count) { follow(proxy) }
+            .onChange(of: service.isTyping) { follow(proxy) }
+            .onChange(of: service.messages.last?.text) { proxy.scrollTo("bottom") }
+        }
+    }
+
+    private func follow(_ proxy: ScrollViewProxy) {
+        if reduceMotion {
+            proxy.scrollTo("bottom")
+        } else {
+            withAnimation(Theme.Motion.quick) { proxy.scrollTo("bottom") }
+        }
+    }
+
+    // What the session is for, and the day it covers
+    private func purpose(_ session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let title = session.title {
+                Text(title)
+                    .novaText(Theme.TypeSize.body, weight: .medium)
+                    .foregroundStyle(Theme.textPrimary)
             }
-            .onChange(of: service.isTyping) {
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") }
-            }
-            .onChange(of: service.messages.last?.text) {
-                proxy.scrollTo("bottom")
+            Text(session.purpose)
+                .novaCaption()
+                .foregroundStyle(Theme.textMuted)
+            if let day = session.forDay {
+                Text(SessionTime.dayText(day))
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
             }
         }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // What the close wrote, kept at the top where a read only session starts
     private func summaryCard(_ session: Session) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(session.status == "missed" ? "MISSED" : "SUMMARY")
-                    .novaFont(9, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                    .tracking(2)
-                Spacer()
-                if let closed = session.closed {
-                    Text(SessionTime.momentText(closed))
-                        .novaFont(9, design: .monospaced)
-                        .foregroundColor(Theme.textMuted)
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionLabel(session.status == "missed" ? "Missed" : "Summary")
+                    Spacer(minLength: Theme.Space.gap)
+                    if let closed = session.closed {
+                        Text(SessionTime.momentText(closed))
+                            .novaCaption()
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+                if let summary = session.summary, !summary.isEmpty {
+                    MarkdownText(source: summary)
+                        .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
+                        .foregroundStyle(Theme.textPrimary)
+                        .tint(Theme.accent)
+                } else {
+                    Text(session.status == "missed" ? "Nothing was said in this one." : "No summary was written.")
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
                 }
             }
-            if let summary = session.summary, !summary.isEmpty {
-                MarkdownText(source: summary)
-                    .novaFont(14)
-                    .foregroundColor(Theme.textPrimary)
-                    .tint(Theme.accent)
-            } else {
-                Text(session.status == "missed" ? "Nothing was said in this one." : "No summary was written.")
-                    .novaFont(13)
-                    .foregroundColor(Theme.textMuted)
-            }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.opacity(0.6))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
     }
 
-    // MARK: Input
+    // MARK: Bottom bar
+
+    private var readOnlyLabel: String {
+        service.session?.status == "missed" ? "Missed. Read only." : "Closed. Read only."
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        VStack(spacing: Theme.Space.gap) {
+            if let error = service.errorMessage {
+                NoticeLine(text: error)
+            }
+            if service.isOpen {
+                if trimmedInput.unicodeScalars.count > SessionService.maxLength {
+                    NoticeLine(text: "\(trimmedInput.unicodeScalars.count) of \(SessionService.maxLength) characters")
+                }
+                inputBar
+            } else if !service.isLoading {
+                Text(readOnlyLabel)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch)
+            }
+        }
+    }
 
     private var trimmedInput: String {
         inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,27 +239,17 @@ struct SessionView: View {
     }
 
     private var inputBar: some View {
-        VStack(spacing: 4) {
-            if trimmedInput.unicodeScalars.count > SessionService.maxLength {
-                Text("\(trimmedInput.unicodeScalars.count) OF \(SessionService.maxLength) CHARACTERS")
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.alert)
-            }
-            HStack(spacing: 8) {
-                TextField("", text: $inputText, prompt: Text("Reply").foregroundColor(Theme.textMuted), axis: .vertical)
+        NovaGlassGroup {
+            GlassInputBar {
+                TextField("", text: $inputText,
+                          prompt: Text("Reply to Nova").foregroundStyle(Theme.textMuted),
+                          axis: .vertical)
                     .lineLimit(1...5)
                     .focused($typing)
-                    .novaFont(15)
-                    .foregroundColor(Theme.textPrimary)
+                    .novaText(Theme.TypeSize.body)
+                    .foregroundStyle(Theme.textPrimary)
                     .tint(Theme.accent)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Theme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 19))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 19)
-                            .stroke(Theme.textMuted.opacity(0.25), lineWidth: 1)
-                    )
+                    .accessibilityIdentifier("session.field")
                     // Same return key rule as the main chat: one newline typed at the end sends
                     .onChange(of: inputText) { oldValue, newValue in
                         guard newValue.count == oldValue.count + 1, newValue.hasSuffix("\n") else { return }
@@ -223,22 +257,11 @@ struct SessionView: View {
                         sendMessage()
                     }
 
-                Button(action: sendMessage) {
-                    Image(systemName: "arrow.up")
-                        .novaFont(14, weight: .bold)
-                        .foregroundColor(Theme.onAccent)
-                        .frame(width: 38, height: 38)
-                        .background(Theme.accent)
-                        .clipShape(Circle())
-                        .shadow(color: canSend ? Theme.accentGlow : .clear, radius: 6)
-                        .opacity(canSend ? 1 : 0.35)
-                }
-                .disabled(!canSend)
-                .accessibilityLabel("Send")
+                RoundIconButton(.send, accessibilityLabel: "Send", style: .prominent, action: sendMessage)
+                    .opacity(canSend ? 1 : Theme.Chat.sendDisabledOpacity)
+                    .disabled(!canSend)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private func sendMessage() {
@@ -246,5 +269,76 @@ struct SessionView: View {
         let text = trimmedInput
         inputText = ""
         Task { await service.send(text: text) }
+    }
+}
+
+// The live progress bar of the nightly review: "Today" on the left, "3 of 4 done" on the right,
+// and a 6 point bar with a cyan fill and glow under them. With nothing to count the bar is
+// hidden and the line says so; a failed read says it in words with the warning symbol and Try
+// again. The bar itself is one accessibility element that reads the count.
+struct NightProgressView: View {
+    let state: NightProgress
+    // A refresh failed over numbers that are still on screen
+    var refreshFailed = false
+    var retry: () -> Void = {}
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch state {
+            case .loading:
+                labelRow(right: nil)
+                PlaceholderBar(width: nil)
+            case .failed:
+                labelRow(right: nil)
+                NoticeLine(text: NightProgress.failedLine)
+                PillButton("Try again", kind: .secondary, fillsWidth: false, action: retry)
+            case .noTasks:
+                labelRow(right: state.line)
+            case .counted:
+                labelRow(right: state.line)
+                bar
+                if refreshFailed {
+                    NoticeLine(text: "Could not refresh")
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : Theme.Motion.standard, value: state)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("night.progress")
+    }
+
+    private func labelRow(right: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
+            Text("Today")
+                .novaCaption()
+                .foregroundStyle(Theme.textMuted)
+            Spacer(minLength: Theme.Space.gap)
+            if let right {
+                Text(right)
+                    .novaCaption()
+                    .foregroundStyle(state == .noTasks ? Theme.textMuted : Theme.textPrimary)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("night.progress.line")
+            }
+        }
+    }
+
+    private var bar: some View {
+        Capsule()
+            .fill(Theme.surfaceRaised)
+            .frame(height: Theme.Night.barHeight)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: max(proxy.size.width * state.fraction, state.fraction > 0 ? Theme.Night.barHeight : 0))
+                        .shadow(color: Theme.accent.opacity(Theme.Night.glowOpacity), radius: Theme.Night.glowRadius)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.spoken)
+            .accessibilityIdentifier("night.progress.bar")
     }
 }

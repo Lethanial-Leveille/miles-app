@@ -325,6 +325,15 @@ enum Theme {
         static let compactFrom: DynamicTypeSize = .accessibility1
     }
 
+    // MARK: Nightly review
+
+    // The live progress bar (Night2): a 6 point track with a cyan fill and a soft glow
+    enum Night {
+        static let barHeight: CGFloat = 6
+        static let glowRadius: CGFloat = 5
+        static let glowOpacity: Double = 0.6
+    }
+
     // MARK: Chat
 
     // The thread's layout (Chat2)

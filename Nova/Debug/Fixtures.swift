@@ -48,6 +48,8 @@ enum NovaFixtures {
 // Other launch arguments for reaching a screen without driving the simulator
 //
 // -novaStartScreen talk|chat|menu|today|calendar|approvals|review|memory|lists|reminders|sessions|settings|history
+//                  |system|night|day|memorydetail|listdetail
+// -novaTasksDone "1,2,4" starts those fixture tasks finished (default 1), for the nightly bar
 // -novaChatScrollTo 6    holds Chat with that message at the top edge
 // -novaStartDay 1        opens Today on that day of the strip
 // -novaScrollToEnd       scrolls Today and Menu to their last row
@@ -155,7 +157,12 @@ nonisolated struct FixtureAnswer {
 nonisolated enum FixtureData {
     // Changed by taps while the app runs, so finishing a task shows after the reload
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var finished: Set<Int> = [1]
+    // -novaTasksDone "1,2,4" starts those tasks finished (default: only the first), so the nightly
+    // review's bar can be shown at any count
+    nonisolated(unsafe) private static var finished: Set<Int> = {
+        guard let spec = UserDefaults.standard.string(forKey: "novaTasksDone") else { return [1] }
+        return Set(spec.split(separator: ",").compactMap { Int($0) })
+    }()
     nonisolated(unsafe) private static var added: [[String: Any]] = []
     // Seeded day tasks the swipe sent to the backlog
     nonisolated(unsafe) private static var movedToBacklog: Set<Int> = []
@@ -210,12 +217,23 @@ nonisolated enum FixtureData {
         case ("GET", "/sessions"):
             return json(["sessions": empty ? [] : sessions(openOnly: q("status") == "open")])
         case ("GET", "/memories"):
-            return json(["total": empty ? 0 : 4, "memories": empty ? [] : memories()])
+            let known = empty ? [] : memories()
+            return json(["total": known.count, "memories": known])
         case ("GET", "/memories/pending"):
-            return json(empty ? [] : [["id": 9, "content": "Jordan has a chemistry quiz on Friday",
-                                       "category": "school", "source": "chat", "confidence": "medium"]])
+            lock.lock(); defer { lock.unlock() }
+            let waiting = empty || memoryDecided.contains(9) ? [] : [pendingMemory]
+            return json(waiting)
         case ("GET", "/memories/similar"):
-            return json(["pairs": []])
+            lock.lock(); defer { lock.unlock() }
+            let judged = empty || memoryDismissed || memoryDeleted.contains(1) || memoryDeleted.contains(7)
+            return json(["pairs": judged ? [] : [["a": ["id": 1, "content": "Alex prefers evening sessions"],
+                                                  "b": ["id": 7, "content": "Alex likes his tutoring sessions in the evening"]]]])
+        case ("POST", "/memories/similar/dismiss"):
+            lock.lock(); defer { lock.unlock() }
+            memoryDismissed = true
+            return FixtureAnswer(status: 204, body: Data())
+        case ("POST", "/memories"):
+            return FixtureAnswer(status: 204, body: Data())
         case ("POST", "/tasks"):
             let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
             let title = (object?["title"] as? String) ?? "New task"
@@ -262,6 +280,34 @@ nonisolated enum FixtureData {
             }
             return json(["task": taskObject(id: id, title: taskTitle(id), done: finished.contains(id))])
         }
+        // Memory: approve and delete change the fixture's own state only
+        if parts.count >= 2, parts[0] == "memories", let id = Int(parts[1]) {
+            lock.lock(); defer { lock.unlock() }
+            switch (method, parts.count > 2 ? parts[2] : "") {
+            case ("POST", "approve"):
+                memoryDecided.insert(id)
+                return FixtureAnswer(status: 204, body: Data())
+            case ("DELETE", ""):
+                // Discarding the pending memory decides it; deleting a known one removes it
+                memoryDeleted.insert(id)
+                if id == 9 { memoryDecided.insert(id) }
+                return FixtureAnswer(status: 204, body: Data())
+            case ("GET", "history"):
+                // The first memory has been reworded once, so the history screen has something
+                // to show; the others have never changed
+                let now = naive(Date())
+                let before = naive(at(day: -20, hour: 9))
+                var chain: [[String: Any]] = [["id": id, "content": memoryContent(id), "status": "active",
+                                               "created_at": now, "superseded_by": NSNull(), "superseded_at": NSNull()]]
+                if id == 1 {
+                    chain.append(["id": 40, "content": "Alex prefers sessions after school", "status": "superseded",
+                                  "created_at": before, "superseded_by": id, "superseded_at": now])
+                }
+                return json(chain)
+            default:
+                return nil
+            }
+        }
         if method == "GET", parts.count == 3, parts[0] == "lists", parts[2] == "items" {
             return json(empty ? [] : [["id": 11, "text": "Eggs", "checked": false, "checked_at": NSNull(),
                                        "created_at": naive(Date())],
@@ -269,10 +315,19 @@ nonisolated enum FixtureData {
                                        "created_at": naive(Date())]])
         }
         if method == "GET", parts.count == 2, parts[0] == "sessions", let id = Int(parts[1]) {
-            return json(["session": sessionObject(id: id, open: true),
+            // The opening line is saved by the Pi and can be out of date (it says 1/4 here even
+            // when more are done): the live bar above it is the number to trust
+            let opening = at(day: 0, hour: 21, minute: 31)
+            return json(["session": sessionObject(id: id, open: id != 2),
                          "messages": [["id": 1, "role": "assistant",
-                                       "text": "Good evening, Lethanial. Three things are left from today.",
-                                       "created_at": naive(Date())]]])
+                                       "text": "Good evening, Lethanial. Today 1/4 so far. Stretching is still open. Move it to tomorrow?",
+                                       "created_at": naive(opening)],
+                                      ["id": 2, "role": "user",
+                                       "text": "Yes, and keep the afternoon free to study.",
+                                       "created_at": naive(opening.addingTimeInterval(60))],
+                                      ["id": 3, "role": "assistant",
+                                       "text": "Done. Tomorrow afternoon stays clear for studying.",
+                                       "created_at": naive(opening.addingTimeInterval(75))]]])
         }
         return nil
     }
@@ -483,15 +538,47 @@ nonisolated enum FixtureData {
         return answer
     }
 
+    // Memory state the routes change: a decided pending memory, one deleted, a pair kept apart
+    nonisolated(unsafe) private static var memoryDecided: Set<Int> = []
+    nonisolated(unsafe) private static var memoryDeleted: Set<Int> = []
+    nonisolated(unsafe) private static var memoryDismissed = false
+
+    // Three categories (tutoring, health, school) and one memory with none, so the chips show;
+    // id 7 reads like id 1, which makes the possible duplicate pair
+    private static let memorySeeds: [(id: Int, content: String, category: String?)] = [
+        (1, "Alex prefers evening sessions", "tutoring"),
+        (2, "Jordan is studying for a chemistry quiz", "tutoring"),
+        (3, "Lethanial lifts on Monday, Wednesday and Saturday", "health"),
+        (4, "Sam is moving to the next unit in two weeks", "tutoring"),
+        (5, "Linear algebra exam is on Monday evening", "school"),
+        (6, "Likes oat milk in coffee", nil),
+        (7, "Alex likes his tutoring sessions in the evening", "tutoring"),
+    ]
+
+    private static func memoryContent(_ id: Int) -> String {
+        memorySeeds.first { $0.id == id }?.content ?? "A memory"
+    }
+
+    // The one memory waiting on a Keep or Discard
+    private static var pendingMemory: [String: Any] {
+        ["id": 9, "content": "Jordan has a chemistry quiz on Friday",
+         "category": "school", "source": "chat", "confidence": "medium"]
+    }
+
     private static func memories() -> [[String: Any]] {
-        [["id": 1, "content": "Alex prefers evening sessions", "category": "tutoring",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 2, "content": "Jordan is studying for a chemistry quiz", "category": "tutoring",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 3, "content": "Lethanial lifts on Monday, Wednesday and Saturday", "category": "health",
-          "source": "chat", "confidence": "high", "status": "active"],
-         ["id": 4, "content": "Sam is moving to the next unit in two weeks", "category": "tutoring",
-          "source": "chat", "confidence": "medium", "status": "active"]]
+        lock.lock(); defer { lock.unlock() }
+        var known = memorySeeds.filter { !memoryDeleted.contains($0.id) }.map { seed -> [String: Any] in
+            var row: [String: Any] = ["id": seed.id, "content": seed.content, "source": "chat",
+                                      "confidence": seed.id == 4 ? "medium" : "high", "status": "active"]
+            if let category = seed.category { row["category"] = category }
+            return row
+        }
+        if memoryDecided.contains(9), !memoryDeleted.contains(9) {
+            var kept = pendingMemory
+            kept["status"] = "active"
+            known.append(kept)
+        }
+        return known
     }
 
     private static func reminders() -> [[String: Any]] {

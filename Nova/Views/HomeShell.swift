@@ -8,6 +8,8 @@ enum ShellRoute: Hashable {
     case reminderReview
     // One day of the conversation log, by DaySection.key
     case day(Double)
+    // One session (the nightly review is one), pushed from Sessions
+    case session(Int)
 }
 
 // The root after login. No tabs: a glass header (Today, the Talk and Chat switch, Menu) over two
@@ -40,6 +42,8 @@ struct HomeShell: View {
     @StateObject private var tasks = TasksTabState()
     @StateObject private var schedule = ScheduleStore()
     @StateObject private var menu = MenuStore()
+    // The last result of Memory, Lists, Reminders, Sessions and Diagnostics, in memory only
+    @StateObject private var screens = ScreenCache()
     // The one engine every approve, skip and answer goes through, from every screen
     @StateObject private var approvals = ApprovalEngine()
 
@@ -124,6 +128,7 @@ struct HomeShell: View {
         .environmentObject(tasks)
         .environmentObject(schedule)
         .environmentObject(menu)
+        .environmentObject(screens)
         .environmentObject(approvals)
         .environment(\.approvalNav, ApprovalNav(openApprovals: { show(.approvals) },
                                                 openReview: { show(.reminderReview) }))
@@ -356,6 +361,7 @@ struct HomeShell: View {
         case .settings:  SettingsView()
         case .history:   HistoryView()
         case .day(let key): DayLogView(key: key)
+        case .session(let id): SessionView(sessionID: id)
         }
     }
 
@@ -384,6 +390,12 @@ struct HomeShell: View {
         case "sessions":  return (fallback, [.menu, .sessions])
         case "settings":  return (fallback, [.menu, .settings])
         case "history":   return (fallback, [.menu, .history])
+        case "system":    return (fallback, [.menu, .settings, .system])
+        case "night":     return (fallback, [.menu, .sessions, .session(3)])
+        // memorydetail and listdetail open the first row of Memory and Lists (their own debug hook)
+        case "memorydetail": return (fallback, [.menu, .memory])
+        case "listdetail":   return (fallback, [.menu, .lists])
+        case "day":       return (fallback, [.menu, .day(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)])
         default:          return (fallback, [])
         }
     }

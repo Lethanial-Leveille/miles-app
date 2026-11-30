@@ -53,41 +53,83 @@ struct SessionLink: Identifiable, Equatable {
 }
 
 // Sessions the Pi started with a purpose, open ones first. Each can be opened, or closed from
-// here, which writes its summary.
+// here, which writes its summary. Each filter is its own read with the four states of contract
+// 7.5, and the last result of each is kept in the shell's in memory cache.
 struct SessionsListView: View {
     @ObservedObject private var router = SessionRouter.shared
+    @EnvironmentObject private var cache: ScreenCache
 
     enum Filter: String, CaseIterable, Identifiable {
         case open, closed, missed, all
         var id: String { rawValue }
+
+        var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+
+        // In its own words when nothing matches
+        var empty: String {
+            switch self {
+            case .open:   return "Nothing open. Start tonight's review with the plus button."
+            case .closed: return "No closed sessions yet."
+            case .missed: return "No missed sessions."
+            case .all:    return "No sessions yet."
+            }
+        }
     }
 
     @State private var filter: Filter = .open
-    @State private var sessions: [Session] = []
-    @State private var isLoading = true
     @State private var message: String?
     @State private var closing: Set<Int> = []
     @State private var isStarting = false
 
+    private func key(_ filter: Filter) -> String { "sessions.\(filter.rawValue)" }
+    private var fetched: Fetched<[Session]> { cache.fetched(key(filter), as: [Session].self) }
+
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            VStack(spacing: 0) {
-                header
-                filterBar
-                if let message {
-                    Text(message)
-                        .novaFont(12, design: .monospaced)
-                        .foregroundColor(Theme.textPrimary)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .onTapGesture { self.message = nil }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                    ChoiceChips(options: Filter.allCases, selection: $filter, title: \.title,
+                                identifierPrefix: "sessions.filter")
+                        .padding(.top, Theme.Space.gap / 2)
+                    if let message {
+                        Button { self.message = nil } label: {
+                            NoticeLine(text: message)
+                                .frame(minHeight: Theme.Size.minTouch)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Dismisses this message")
+                    }
+                    SectionBody(fetched: fetched, failureMessage: "Could not load your sessions.",
+                                retry: { Task { await retry() } }) { sessions in
+                        if sessions.isEmpty {
+                            EmptyLine(text: filter.empty)
+                        } else {
+                            ForEach(sessions) { session in
+                                sessionCard(session)
+                                    .transition(.opacity)
+                            }
+                        }
+                    }
                 }
-                content
+                .padding(.horizontal, Theme.Space.margin)
+                .animation(Theme.Motion.standard, value: fetched.value?.map(\.id))
+            }
+            .refreshable { await load() }
+            .novaScrollEdgeFade()
+            .novaHeaderBar {
+                ScreenHeader(title: "Sessions", padded: false) {
+                    // Starts tonight's review by hand. The Pi hands back today's if one exists already.
+                    RoundIconButton("plus", accessibilityLabel: "Start the nightly review", style: .glass) {
+                        Task { await startNightlyReview() }
+                    }
+                    .disabled(isStarting)
+                }
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .task(id: TaskKey(filter: filter, revision: router.revision)) { await load() }
     }
 
@@ -96,120 +138,53 @@ struct SessionsListView: View {
         let revision: Int
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if isLoading && sessions.isEmpty {
-            Spacer()
-            ProgressView().tint(Theme.accent)
-            Spacer()
-        } else {
-            ScrollView {
-                VStack(spacing: 12) {
-                    if sessions.isEmpty {
-                        Text(filter == .open ? "NOTHING OPEN" : "NONE")
-                            .novaFont(12, design: .monospaced)
-                            .foregroundColor(Theme.textMuted)
-                            .tracking(3)
-                            .padding(.top, 60)
-                    }
-                    ForEach(sessions) { session in
-                        NavigationLink {
-                            SessionView(sessionID: session.id)
-                        } label: {
-                            row(session)
-                        }
-                        .buttonStyle(.plain)
-                    }
+    private func sessionCard(_ session: Session) -> some View {
+        Card(padding: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                NavigationLink(value: ShellRoute.session(session.id)) {
+                    row(session)
                 }
-                .padding(16)
-            }
-            .refreshable { await load() }
-        }
-    }
+                .buttonStyle(MenuRowStyle())
+                .accessibilityIdentifier("session.row.\(session.id)")
 
-    private var header: some View {
-        ScreenHeader(title: "Sessions") {
-            // Starts tonight's review by hand. The Pi hands back today's if one exists already.
-            Button {
-                Task { await startNightlyReview() }
-            } label: {
-                if isStarting {
-                    ProgressView().tint(Theme.accent)
-                        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
-                } else {
-                    Label("REVIEW", systemImage: "plus")
-                        .novaFont(10, weight: .medium, design: .monospaced)
-                        .foregroundColor(Theme.accent)
-                        .frame(minHeight: Theme.Size.minTouch)
+                if session.isOpen {
+                    PillButton(closing.contains(session.id) ? "Closing" : "Close", kind: .secondary) {
+                        Task { await close(session) }
+                    }
+                    .disabled(closing.contains(session.id))
+                    .padding(.horizontal, Theme.Space.cardPadding)
+                    .padding(.bottom, Theme.Space.cardPadding)
+                    .accessibilityIdentifier("session.closeRow.\(session.id)")
                 }
             }
-            .disabled(isStarting)
-            .accessibilityLabel("Start the nightly review")
         }
-    }
-
-    private var filterBar: some View {
-        Picker("Show", selection: $filter) {
-            ForEach(Filter.allCases) { item in
-                Text(item.rawValue.uppercased()).tag(item)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     private func row(_ session: Session) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(session.typeLabel)
-                    .novaFont(10, weight: .bold, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-                    .tracking(2)
-                Spacer()
-                Text(whenText(session))
-                    .novaFont(10, design: .monospaced)
-                    .foregroundColor(Theme.textMuted)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(session.typeTitle)
+                .textCase(.uppercase)
+                .novaLabel()
+                .foregroundStyle(Theme.textMuted)
             Text(session.title ?? session.purpose)
-                .novaFont(15)
-                .foregroundColor(Theme.textPrimary)
+                .novaText(Theme.TypeSize.body)
+                .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.leading)
             if session.title != nil {
                 Text(session.purpose)
-                    .novaFont(12)
-                    .foregroundColor(Theme.textMuted)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .multilineTextAlignment(.leading)
             }
-            HStack {
-                Text(session.status.uppercased())
-                    .novaFont(10, weight: .medium, design: .monospaced)
-                    .foregroundColor(session.isOpen ? Theme.listening : Theme.textMuted)
-                Spacer()
-                if session.isOpen {
-                    Button {
-                        Task { await close(session) }
-                    } label: {
-                        if closing.contains(session.id) {
-                            ProgressView().tint(Theme.accent)
-                        } else {
-                            Text("CLOSE")
-                                .novaFont(10, weight: .bold, design: .monospaced)
-                                .foregroundColor(Theme.accent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .overlay(Capsule().stroke(Theme.accent.opacity(0.6), lineWidth: 1))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(closing.contains(session.id))
-                }
-            }
+            Text("\(whenText(session)), \(session.status)")
+                .novaCaption()
+                .foregroundStyle(session.isOpen ? Theme.accent : Theme.textMuted)
+                .multilineTextAlignment(.leading)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.opacity(0.6))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(Theme.Space.cardPadding)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     // A nightly review is about a day, so it shows that day; other types show when they began
@@ -219,13 +194,20 @@ struct SessionsListView: View {
         return ""
     }
 
+    // MARK: Data
+
     private func load() async {
-        do {
-            sessions = try await APIService.fetchSessions(status: filter.rawValue)
-        } catch {
-            message = error.localizedDescription
+        let shown = filter
+        await cache.load(key(shown), as: [Session].self) {
+            try await APIService.fetchSessions(status: shown.rawValue)
         }
-        isLoading = false
+    }
+
+    private func retry() async {
+        let shown = filter
+        await cache.retry(key(shown), as: [Session].self) {
+            try await APIService.fetchSessions(status: shown.rawValue)
+        }
     }
 
     private func close(_ session: Session) async {
@@ -236,7 +218,7 @@ struct SessionsListView: View {
             let summary = closed.summary ?? ""
             message = summary.isEmpty ? "Closed." : "Closed. \(summary)"
         } catch {
-            message = error.localizedDescription
+            message = "Could not close it. \(error.localizedDescription)"
         }
         await load()
     }
@@ -249,7 +231,7 @@ struct SessionsListView: View {
             await load()
             router.open(sessionID: detail.session.id)
         } catch {
-            message = error.localizedDescription
+            message = "Could not start the review. \(error.localizedDescription)"
         }
     }
 }

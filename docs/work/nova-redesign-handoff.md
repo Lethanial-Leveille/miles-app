@@ -180,3 +180,62 @@ the pinned slot says "Could not check your approvals." only when it has no data 
 Release has no fixture strings. Screenshots, normal and accessibility3, in
 `docs/design/progress/piece4/`: Approvals, Approvals with Earlier, Reminder review, the pinned card in
 Talk and in Chat.
+
+## Piece 4b: Memory, nightly review, Settings, the screens with no mockup (Nov 30), built, awaiting review
+
+Same branch `design/nova-d-p4`, on top of 4a (f2f7d1c).
+
+**Built.**
+- Memory2 (`MemoriesView`): search, "Nova noticed, keep it?" (Keep, Discard, Change the wording; a
+  pending memory near a stored one shows it with Replace it, Keep both, Discard), topic chips
+  (`MemoryTopics`, pure: hidden under two distinct categories, case insensitive, All first), possible
+  duplicates (Merge, Keep both, Keep one with the tap to choose), the known memories with the category
+  only as caption. `MemoryDetailView` and `MemoryEditor` restyled; the editor, merge and history work as
+  before.
+- Night2 (`SessionView`): Chat like thread, glass header with Close (the existing close and summarize),
+  glass reply bar. The live bar (`NightProgress`, pure) counts today's rows from `GET /tasks/overview`,
+  the first day, the rows Today shows. `TasksTabState.heading` carries a finish or reopen the Pi has not
+  answered yet, so unticking lowers the bar at once. Reloaded on open, on return to the app, after each
+  reply and at each 4am. Zero tasks: bar hidden, "No tasks today". Failed read: "Could not load today's
+  tasks" with Try again. "Tomorrow's must dos" and Confirm plan are not drawn (gap 5.6). The Pi's saved
+  opening line may still say a stale "Today 1/x" (the fixture does, on purpose); the bar is the number.
+- Settings2: You (name, Log out), Nova (Talk opens first, Talk captions, Auto-send on stop, test
+  notification, Memory, Approvals, Lists, Reminders and timers), Connections (Your week, Home, Apple
+  Health), System (Pi status, Diagnostics, About). Mockup rows with nothing behind them are not drawn
+  (gap 5.7). No bedtime fields.
+- Restyled with the same tokens and components: Conversation log, a day's log, Lists and a list,
+  Reminders and timers, Your week and the event editor, Diagnostics, Problem (error push), Sessions.
+  Same data, same actions.
+- `ScreenCache` (owned by `HomeShell`, in memory only): the last result of Memory, a memory's history,
+  Lists, Reminders, Sessions and Diagnostics, so a return visit shows it at once. History and its day
+  screens use Menu's own history, and Your week uses Today's schedule store. `Fetched` moved to its own
+  file. `SectionBody` and `EmptyLine` carry the four states of 7.5 (placeholder, data, own words when
+  empty, reason with Try again; a failed refresh keeps the data with "Could not refresh").
+- New route `ShellRoute.session(Int)`, so Sessions pushes a session on the shell's stack (it was a
+  destination link). Push sheets are unchanged.
+- Fixtures: memories in three categories plus one with none, one pending, a duplicate pair, memory
+  approve, delete, dismiss and history routes; the nightly review with a three message conversation;
+  `-novaTasksDone`. Start screens `night`, `system`, `day`, `memorydetail`, `listdetail`.
+- Checks: `NightProgressChecks`, `MemoryTopicsChecks`, `ScreenCacheChecks`. UI tests:
+  `NovaUITests/Piece4bUITests` (4).
+
+**Decisions I made (each the safer reading).**
+- The old lists' swipe actions became visible buttons or a long press: Cancel on each reminder, Change
+  the wording on a pending memory, Delete in a memory's own screen (asks first) and on its row's long
+  press. A swipe cannot work in a card on a scroll view, and every action must stay reachable.
+- Memory search and the chips work on the memories loaded so far (50 a page); a "Show more" row and a
+  line "N of M loaded memories match" say so.
+- The progress bar counts `overview.days.first`, the Pi's today, never the later days or the backlog.
+- Settings "Signed in" does not say "with Face ID": the app cannot tell a Face ID login from a password.
+- Pi status is its own row that checks again on tap, beside Diagnostics, so no old row is lost.
+- The nightly screen's old light haptic on each reply is removed (plan rule j: haptics only for the
+  listed moments).
+- No red anywhere: the delete confirmations use plain buttons, as before.
+
+**Known limits.**
+- Memory chips come from loaded pages only, so a category with its only memory on page two shows up
+  after "Show more".
+- The error push screen (Problem) has no start screen, so it has no screenshot.
+- The nightly screen's failed fetch of the session itself shows no progress (the app does not yet know
+  the session is a review); the tasks failure path is covered by the pure check and the code.
+- Not run: the real Pi, the phone.
