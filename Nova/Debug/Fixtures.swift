@@ -79,6 +79,8 @@ enum DebugLaunch {
 //                              simulator's own notification:
 //                              xcrun simctl spawn <udid> notifyutil -p com.apple.BiometricKit_Sim.pearl.match)
 // -novaUnlockDelay 1           how long the fake Face ID takes to answer, in seconds
+// -novaUnlockStart password|refused|failed  opens on the password, a refused password, or the
+//                              launch's Face ID failure said in words (screenshots)
 // -novaPushRoutes "approval:13@0,session:3@6"
 //                              push taps delivered that many seconds after launch, before or after
 //                              the unlock (approval:<id>, approvals, session:<id>, sessions)
@@ -88,6 +90,9 @@ enum FixtureUnlock {
     static var isOn: Bool { NovaFixtures.isActive && ProcessInfo.processInfo.arguments.contains("-novaUnlock") }
     static var faceID: String { UserDefaults.standard.string(forKey: "novaUnlockFaceID") ?? "match" }
     static var delay: Double { UserDefaults.standard.string(forKey: "novaUnlockDelay").flatMap(Double.init) ?? 1 }
+    // -novaUnlockStart password|refused|failed: the lock screen opens on the password field, on a
+    // refused password, or with the launch's Face ID failure said, for the screenshots
+    static var start: String? { UserDefaults.standard.string(forKey: "novaUnlockStart") }
     // Made up, and opens nothing but the fixtures
     static let password = "open sesame"
 

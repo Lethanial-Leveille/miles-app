@@ -128,23 +128,20 @@ struct HomeShell: View {
             ZStack {
                 Theme.background.ignoresSafeArea()
 
-                ZStack {
-                    TalkHome(session: talk, chat: chat)
-                        .opacity(mode == .talk ? 1 : 0)
-                        .animation(talkFade.animation(reduceMotion: reduceMotion), value: mode)
-                        .allowsHitTesting(mode == .talk)
-                        .accessibilityHidden(mode != .talk)
-
-                    ChatView(service: chat, isVisible: mode == .chat && !covered && scenePhase != .background)
-                        .opacity(mode == .chat ? 1 : 0)
-                        .animation(chatFade.animation(reduceMotion: reduceMotion), value: mode)
-                        .allowsHitTesting(mode == .chat)
-                        .accessibilityHidden(mode != .chat)
-                }
                 // Nothing of Home can be seen, read or touched until the enclosure has gone
-                .opacity(homeShown ? 1 : 0)
-                .allowsHitTesting(homeShown)
-                .accessibilityHidden(!homeShown)
+                TalkHome(session: talk, chat: chat)
+                    .opacity(mode == .talk ? 1 : 0)
+                    .animation(talkFade.animation(reduceMotion: reduceMotion), value: mode)
+                    .opacity(homeShown ? 1 : 0)
+                    .allowsHitTesting(mode == .talk && homeShown)
+                    .accessibilityHidden(mode != .talk || !homeShown)
+
+                ChatView(service: chat, isVisible: mode == .chat && !covered && scenePhase != .background)
+                    .opacity(mode == .chat ? 1 : 0)
+                    .animation(chatFade.animation(reduceMotion: reduceMotion), value: mode)
+                    .opacity(homeShown ? 1 : 0)
+                    .allowsHitTesting(mode == .chat && homeShown)
+                    .accessibilityHidden(mode != .chat || !homeShown)
             }
             .coordinateSpace(name: Self.space)
             .overlayPreferenceValue(BarSlotKey.self) { slots in

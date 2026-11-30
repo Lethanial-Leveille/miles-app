@@ -243,10 +243,28 @@ struct UnlockControls: View {
     }
 
     private func attemptBiometricResume() async {
+        #if DEBUG
+        // -novaUnlockStart password|refused: opens on the password, or on a refused password,
+        // for the screenshots
+        switch FixtureUnlock.start {
+        case "password":
+            showPassword = true
+            return
+        case "refused":
+            showPassword = true
+            password = "not it"
+            attemptPassword()
+            return
+        default: break
+        }
+        #endif
         do {
             try await authManager.loginWithBiometrics()
         } catch {
             // No saved session, or Face ID cancelled: stay on the lock screen, quietly
+            #if DEBUG
+            if FixtureUnlock.start == "failed" { errorMessage = error.localizedDescription }
+            #endif
         }
     }
 }

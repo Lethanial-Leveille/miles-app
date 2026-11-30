@@ -356,3 +356,18 @@ contract; he can reverse any of them.
    a mic that is not yet hearing. Warming the audio session while Talk is visible (4i) is not done:
    activating it would duck other audio while he is not talking. The phone run measures the delay.
 
+## 11. Clarifications from piece 5 (Nov 30)
+
+Each is the safer reading; he can reverse any of them. Details in the handoff, "Piece 5".
+
+1. **Home arrives at 1400 ms**, not "about 1300": the enclosure fades until 500 + 900 ms, and the
+   greeting may appear only once it has gone (mockup correction).
+2. **The lit bar settles into Ready** over Home's fade; the bar is Talk's once Home is up.
+3. **The unlock always lands in Talk's slot**; with "Talk opens first" off the bar then travels to
+   Chat as Home arrives.
+4. **A launch with a live token opens straight on Home**, with no unlock, as before.
+5. **The clock starts once Home is drawing** (two screen refreshes after it is made), so no step of
+   the unlock plays while the first layout holds the screen; the lock screen's controls fade then.
+6. **"Connected to your Pi" follows Chat's connection state**: shown under the greeting once the Pi
+   has answered since login, hidden again when a request finds it out of reach.
+
