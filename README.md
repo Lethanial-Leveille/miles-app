@@ -20,7 +20,7 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 - **Streaming chat** over Server Sent Events. Replies appear as they are written, and while a tool runs the line where her answer will arrive says what she is doing ("Checking your calendar"). My messages are raised bubbles on the right; hers are plain text with a small lit mark, and the mark beside her newest one is Talk's bar itself, which travels there when I switch. Return sends; tap the conversation, swipe down on it, or use the keyboard button in the message bar to put the keyboard away.
 - **Markdown replies** rendered by a parser written for this app: headings, nested lists, quotes, code blocks and tables.
 - **One conversation across devices**: chat opens on the last 20 messages, including what was said out loud in the room, marked with a speaker icon.
-- **Face ID login that survives token expiry**, with 60 minute JWTs renewed quietly in the background.
+- **Face ID login that survives token expiry**, with 60 minute JWTs renewed quietly in the background. The lock screen is the desk enclosure with the light bar asleep in it; Face ID is asked for at once, with the password behind "Use password" and any failure said in words. On success the bar lights where it sleeps, the enclosure fades and grows away around it, and only then do the header and the greeting arrive, with "Connected to your Pi" under it once the Pi has answered. The mic never opens on unlock, and a tapped notification waits until the unlock has finished before its screen opens.
 - **On device speech input** via SFSpeechRecognizer with auto stop after 2 seconds of silence.
 - **Memory Bank**: search, then "Nova noticed, keep it?" with Keep and Discard (and a way to change the wording first), topic chips built from the categories that exist (hidden when fewer than two), then the known memories with their category as the caption. Add new ones, and edit them with the full wording history kept. Memories that read alike are offered as possible duplicates to merge, keep both, or keep one, and a pending memory close to a stored one shows it alongside.
 - **Nightly review**: the conversation with Nova under a glass header with Close, and a live progress bar: done over all of today's task rows, the same ones Today shows. It follows a task ticked or unticked anywhere in the app at once, reloads when the app comes back, after each reply and when the Pi's day turns over at 4am, and says "No tasks today" or "Could not load today's tasks" instead of a bar when it has nothing to count.
@@ -63,16 +63,20 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 ### Auth Flow
 
 ```
-LoginView
+UnlockGate (lock screen: UnlockStage + UnlockControls)
    └─> AuthManager (ObservableObject)
           └─> AuthService (login, renewal, Keychain)
           └─> APIService (auth header injection)
                  └─> 401 callback → AuthManager.handleUnauthorized()
                         └─> isAuthenticated = false
-                               └─> SwiftUI auto routes back to LoginView
+                               └─> SwiftUI auto routes back to the lock screen
 ```
 
-`AuthManager` owns `@Published var isAuthenticated`. Any 401 from the Pi triggers `handleUnauthorized()`, which clears the token and flips the bool, and SwiftUI returns to the login screen through the environment object.
+`AuthManager` owns `@Published var isAuthenticated`. Any 401 from the Pi triggers `handleUnauthorized()`, which clears the token and flips the bool, and SwiftUI returns to the lock screen through the environment object. A login from the lock screen also sets `unlocked`, so Home plays the unlock; a launch that is already signed in shows Home at once.
+
+### Unlock
+
+The lock screen lays out an invisible copy of Home's header and places the sleeping bar with Talk's own rule, so the bar sleeps exactly where Talk's bar lives. On success the lock screen gives way to Home in the same frame, and Home draws the same enclosure and bar there and runs the unlock on one clock (`UnlockTimeline`, a pure type checked by `Tests/UnlockTimelineChecks.swift`, with its numbers in `Theme.Motion`): the bar lights over 600 ms, the enclosure fades over 900 ms and grows to 1.25 over 1200 ms after 500 ms while the bar stays put, then the header, the greeting and the status line fade in from 1400 ms, the moment the enclosure has gone, while the bar settles into Ready. Only the lock screen's own controls fade out by themselves. With Reduce Motion the same steps are 300 ms crossfades and nothing grows. `PushRouter` holds a tapped notification until the last fade has finished.
 
 The backend has no refresh token, only access tokens that last an hour. So the app renews a token during its last 10 minutes, and a password login also stores the password in a Keychain item that only Face ID can unlock. When the hour does run out, Face ID reads it and logs in fresh, and the user never types the password again.
 
@@ -94,8 +98,9 @@ VoicePlayer starts on the first chunk of the mp3 instead of waiting for the whol
 ```
 NovaApp
    └─> AuthManager (@StateObject, injected as environmentObject)
-          ├─ LoginView (when !isAuthenticated)
-          └─ HomeShell (when isAuthenticated). No tabs.
+          └─ UnlockGate
+                 ├─ UnlockStage and UnlockControls (when !isAuthenticated)
+                 └─ HomeShell (when isAuthenticated), which plays the unlock after a login. No tabs.
                  ├─ header: Today button, Talk and Chat switch, Menu button
                  ├─ Talk and Chat, both always mounted, crossfading
                  │      ├─ TalkHome (TalkSession: the whole area is the tap target)
@@ -158,13 +163,13 @@ Shared pieces live in `Nova/Components`: `PillButton`, `PillButtonPair`, `Card`,
 
 A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally.
 
-The app icon is a custom voice waveform mark (six bars on pure black), and the same six bars animate on the login screen.
+The app icon is a custom voice waveform mark (six bars on pure black). The lock screen shows the light bar asleep in its desk enclosure.
 
 ---
 
 ### Fixtures (debug builds only)
 
-Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. The fixtures hold five waiting requests (an Evallo change, a session follow up, and reminder drafts for Alex, Jordan and Sam); `-novaFixturesNoApprovals` leaves none, `-novaApprovalOutcome reject|timeout|timeoutLost` decides how the next approve ends (a 4xx, a timeout the Pi did receive, a timeout whose read back fails too), `-novaApprovalExpired 12` makes that id answer expired, `-novaApprovalDelay 1.5` makes an approve answer that late, and `-novaDecide "14:approve,13:skip,11:Completed"` decides those at launch for screenshots. `-novaTasksDone "1,2,4"` starts those fixture tasks finished (for the nightly bar), and more start screens reach the restyled ones (`night`, `system`, `day`, `memorydetail`, `listdetail`). `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|review|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`, and `-novaDriveSwitch` or `-novaDriveTalk` to switch sides or tap Talk through a turn on a timer, for repeatable recordings. `-novaFakeTalk` swaps in a fake mic and voice (`-novaFakeSpeech "Add milk"`, `-novaFakeVoiceSeconds 3`, `-novaTalkIdleTimeout 2`, `-novaFixturesTurnDelay 2`; the full list is in `Nova/Debug/FakeTalk.swift`), which is how `NovaUITests/TalkRulesUITests` checks every Talk rule with no microphone, speaker or server. None of this code exists in a Release build.
+Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. The fixtures hold five waiting requests (an Evallo change, a session follow up, and reminder drafts for Alex, Jordan and Sam); `-novaFixturesNoApprovals` leaves none, `-novaApprovalOutcome reject|timeout|timeoutLost` decides how the next approve ends (a 4xx, a timeout the Pi did receive, a timeout whose read back fails too), `-novaApprovalExpired 12` makes that id answer expired, `-novaApprovalDelay 1.5` makes an approve answer that late, and `-novaDecide "14:approve,13:skip,11:Completed"` decides those at launch for screenshots. `-novaTasksDone "1,2,4"` starts those fixture tasks finished (for the nightly bar), and more start screens reach the restyled ones (`night`, `system`, `day`, `memorydetail`, `listdetail`). `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|review|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`, and `-novaDriveSwitch` or `-novaDriveTalk` to switch sides or tap Talk through a turn on a timer, for repeatable recordings. `-novaFakeTalk` swaps in a fake mic and voice (`-novaFakeSpeech "Add milk"`, `-novaFakeVoiceSeconds 3`, `-novaTalkIdleTimeout 2`, `-novaFixturesTurnDelay 2`; the full list is in `Nova/Debug/FakeTalk.swift`), which is how `NovaUITests/TalkRulesUITests` checks every Talk rule with no microphone, speaker or server. `-novaUnlock` starts on the lock screen instead of signed in, with a fake Face ID (`-novaUnlockFaceID match|fail|real`, `-novaUnlockDelay 1`; `real` asks the simulator's own Face ID, matched with `xcrun simctl spawn <udid> notifyutil -p com.apple.BiometricKit_Sim.pearl.match`) and a made up password that opens only the fixtures; `-novaPushRoutes "approval:13@0,session:3@9"` delivers notification taps at those seconds after launch, and `-novaReduceMotion` takes the unlock, the bar and the home shell down their Reduce Motion path without touching the simulator's settings. `NovaUITests/UnlockUITests` uses them. None of this code exists in a Release build.
 
 ## Project Structure
 
@@ -174,7 +179,7 @@ Nova/
 Nova.entitlements              # Capabilities the app is signed with (push)
 │
 ├── Views/
-│   ├── LoginView.swift        # Animated waveform, Face ID, password
+│   ├── UnlockView.swift       # The lock screen (enclosure, Face ID, password) and the hand over to Home
 │   ├── HomeShell.swift        # The root: header, Talk and Chat, the one NavigationStack
 │   ├── TalkHome.swift         # Talk: the bar's slot, what was said, notes, the whole area a target
 │   ├── MenuView.swift         # Chats by day, then Approvals, Memory, Lists and the rest
@@ -211,7 +216,9 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── RoundIconButton.swift  # The 44 point round header button
 │   ├── Glass.swift            # Glass for floating controls, GlassSwitch, GlassInputBar
 │   ├── FloatingChrome.swift   # Header and message bar layout, pinned card, scroll edge fades
-│   ├── LightBar.swift         # The light bar in every state
+│   ├── LightBar.swift         # The light bar in every state, and lighting up on unlock
+│   ├── UnlockEnclosure.swift  # The desk enclosure the bar sleeps in, fading and growing away on unlock
+│   ├── UnlockTimeline.swift   # The unlock's staging as values at a moment, pure
 │   └── LightBarState.swift    # Its states, and Talk's phase mapped onto them
 │
 ├── Fonts/                     # Space Grotesk and Inter, with their OFL licences

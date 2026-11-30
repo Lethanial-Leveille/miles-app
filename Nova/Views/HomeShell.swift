@@ -60,13 +60,31 @@ struct HomeShell: View {
     @State private var chatFade = SideFade(from: 0, to: 0)
     @State private var talkFade = SideFade(from: 1, to: 1)
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // The unlock (piece 5). Home came up from the lock screen: the bar lights in Talk's slot, the
+    // enclosure fades and grows around it, and only then do the header, the greeting and the
+    // status line arrive. Push routes and nova:// links wait for the end of it.
+    @State private var unlock: UnlockLight?
+    // The header and both screens are showing (false only before the unlock reaches them)
+    @State private var homeShown: Bool
+    // The unlock has ended, or there was none; routes may be delivered
+    @State private var unlockDone: Bool
+    // Chat opens first, but the unlock always lands in Talk's slot: the bar then travels over
+    @State private var opensOnChat: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { MotionPreference.reduced(systemReduceMotion) }
     @Environment(\.scenePhase) private var scenePhase
 
     // The coordinate space the bar layer and the debug text frames share
     static let space = "home"
 
-    init() {
+    // unlocking: Home is taking over from the lock screen and plays the unlock. A launch that is
+    // already signed in shows Home at once.
+    // Called the moment the unlock's clock starts, for the lock screen's controls to fade then
+    private let onUnlockStart: () -> Void
+
+    init(unlocking: Bool = false, onUnlockStart: @escaping () -> Void = {}) {
+        self.onUnlockStart = onUnlockStart
         var mode: Mode = AppStorage(wrappedValue: true, Self.talkOpensFirstKey).wrappedValue ? .talk : .chat
         var path: [ShellRoute] = []
         #if DEBUG
@@ -74,6 +92,25 @@ struct HomeShell: View {
             (mode, path) = Self.debugStart(screen, fallback: mode)
         }
         #endif
+        // The bar wakes where it slept, in Talk's slot; nothing is pushed over it
+        _opensOnChat = State(initialValue: unlocking && mode == .chat)
+        if unlocking {
+            mode = .talk
+            path = []
+        }
+        // Set here, not when the view appears, so the very first frame already draws the
+        // enclosure and the sleeping bar exactly as the lock screen left them. Its clock is not
+        // running yet: Home's first layout can take a moment, and the unlock starts once Home is
+        // really on screen (runUnlockThenTakeRoutes), so none of it is played unseen.
+        let reduced = MotionPreference.reduced(UIAccessibility.isReduceMotionEnabled)
+        _unlock = State(initialValue: unlocking
+                        ? UnlockLight(start: .distantFuture, timeline: Theme.Motion.unlockTimeline(reduced: reduced))
+                        : nil)
+        #if DEBUG
+        if unlocking { UnlockRecorder.shared.stage = "starting" }
+        #endif
+        _homeShown = State(initialValue: !unlocking)
+        _unlockDone = State(initialValue: !unlocking)
         _mode = State(initialValue: mode)
         _path = State(initialValue: path)
         _barProgress = State(initialValue: mode == .chat ? 1 : 0)
@@ -91,22 +128,35 @@ struct HomeShell: View {
             ZStack {
                 Theme.background.ignoresSafeArea()
 
-                TalkHome(session: talk, chat: chat)
-                    .opacity(mode == .talk ? 1 : 0)
-                    .animation(talkFade.animation(reduceMotion: reduceMotion), value: mode)
-                    .allowsHitTesting(mode == .talk)
-                    .accessibilityHidden(mode != .talk)
+                ZStack {
+                    TalkHome(session: talk, chat: chat)
+                        .opacity(mode == .talk ? 1 : 0)
+                        .animation(talkFade.animation(reduceMotion: reduceMotion), value: mode)
+                        .allowsHitTesting(mode == .talk)
+                        .accessibilityHidden(mode != .talk)
 
-                ChatView(service: chat, isVisible: mode == .chat && !covered && scenePhase != .background)
-                    .opacity(mode == .chat ? 1 : 0)
-                    .animation(chatFade.animation(reduceMotion: reduceMotion), value: mode)
-                    .allowsHitTesting(mode == .chat)
-                    .accessibilityHidden(mode != .chat)
+                    ChatView(service: chat, isVisible: mode == .chat && !covered && scenePhase != .background)
+                        .opacity(mode == .chat ? 1 : 0)
+                        .animation(chatFade.animation(reduceMotion: reduceMotion), value: mode)
+                        .allowsHitTesting(mode == .chat)
+                        .accessibilityHidden(mode != .chat)
+                }
+                // Nothing of Home can be seen, read or touched until the enclosure has gone
+                .opacity(homeShown ? 1 : 0)
+                .allowsHitTesting(homeShown)
+                .accessibilityHidden(!homeShown)
             }
             .coordinateSpace(name: Self.space)
             .overlayPreferenceValue(BarSlotKey.self) { slots in
                 GeometryReader { proxy in
-                    barLayer(slots: slots, proxy: proxy)
+                    ZStack(alignment: .topLeading) {
+                        // Under the bar, centred on it, while the unlock runs
+                        if let unlock, let talk = slots[.talk].map({ proxy[$0] }) {
+                            let bar = LightBar.barRect(in: talk)
+                            UnlockEnclosure(center: CGPoint(x: bar.midX, y: bar.midY), unlock: unlock)
+                        }
+                        barLayer(slots: slots, proxy: proxy)
+                    }
                 }
             }
             #if DEBUG
@@ -115,7 +165,12 @@ struct HomeShell: View {
                 BarTravelRecorder.shared.talkFrames = frames.talk
             }
             #endif
-            .novaHeaderBar { header }
+            .novaHeaderBar {
+                header
+                    .opacity(homeShown ? 1 : 0)
+                    .allowsHitTesting(homeShown)
+                    .accessibilityHidden(!homeShown)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .background(NavigationSwipeBackHook())
             .navigationDestination(for: ShellRoute.self) { route in
@@ -143,18 +198,33 @@ struct HomeShell: View {
         // A tap on a MILES push, or nova://session/<id>, lands here: the request, the problem in
         // full, or the session. One sheet, held by PushRouter until this view is on screen.
         .sheet(item: push.presentedBinding) { shown in
-            switch shown {
-            case .approvals:
-                // The sheet closes before the review screen is pushed under it
-                ApprovalsView()
-                    .environment(\.approvalNav, ApprovalNav(openApprovals: {},
-                                                            openReview: { push.dismiss(); show(.reminderReview) }))
-            case .error(let title, let detail, let approvalID):
-                let note = PushNote(title: title, detail: detail, approvalID: approvalID)
-                ErrorDetailView(note: note)
-            case .session(let id):
-                SessionView(sessionID: id)
+            Group {
+                switch shown {
+                case .approvals:
+                    // The sheet closes before the review screen is pushed under it
+                    ApprovalsView()
+                        .environment(\.approvalNav, ApprovalNav(openApprovals: {},
+                                                                openReview: { push.dismiss(); show(.reminderReview) }))
+                case .error(let title, let detail, let approvalID):
+                    let note = PushNote(title: title, detail: detail, approvalID: approvalID)
+                    ErrorDetailView(note: note)
+                case .session(let id):
+                    SessionView(sessionID: id)
+                }
             }
+            // This modifier sits outside the environment objects set above, so the sheet is
+            // handed the same stores itself; without them Approvals crashed on reading its engine
+            .environmentObject(chat)
+            .environmentObject(tasks)
+            .environmentObject(schedule)
+            .environmentObject(menu)
+            .environmentObject(screens)
+            .environmentObject(approvals)
+            .tint(Theme.accent)
+            #if DEBUG
+            // A sheet hides Home from the UI tests, so the probe rides along
+            .overlay(alignment: .bottomLeading) { FakeTalkProbe(session: talk) }
+            #endif
         }
         // Talk listens only while it is the visible, active screen (T8)
         .onChange(of: talkIsLive) { _, live in
@@ -164,7 +234,16 @@ struct HomeShell: View {
         .onChange(of: talk.phase) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase != .ready
         }
-        .task { await push.tabAppeared() }
+        // A held push route or nova:// link is delivered only once Home is fully up: at once on a
+        // launch already signed in, after the unlock's last fade otherwise (contract 7.4)
+        .task { await runUnlockThenTakeRoutes() }
+        #if DEBUG
+        .onChange(of: push.presented) { _, shown in
+            guard shown != nil else { return }
+            UnlockRecorder.shared.routesShown += 1
+            if !unlockDone { UnlockRecorder.shared.routesEarly += 1 }
+        }
+        #endif
         // What is waiting on him is read when the shell comes up, when the app comes back, and
         // when a turn finishes (Nova may have just asked for an approval)
         .task { await approvals.refresh() }
@@ -195,13 +274,20 @@ struct HomeShell: View {
 
     // Today, the switch and Menu, floating on glass. Content scrolls under it and fades out.
     private var header: some View {
+        Self.headerRow(selection: switchBinding, today: { show(.today) }, menu: { show(.menu) })
+    }
+
+    // The header's row. The lock screen lays out an invisible copy of it, so its Talk area, and
+    // so its sleeping bar, sits exactly where Home's will.
+    static func headerRow(selection: Binding<Mode>, today: @escaping () -> Void,
+                          menu: @escaping () -> Void) -> some View {
         NovaGlassGroup {
             HStack(spacing: Theme.Space.gap) {
-                RoundIconButton(.today, accessibilityLabel: "Today", style: .glass) { show(.today) }
+                RoundIconButton(.today, accessibilityLabel: "Today", style: .glass, action: today)
                 Spacer(minLength: 0)
-                GlassSwitch([Mode.talk, .chat], selection: switchBinding) { $0 == .talk ? "Talk" : "Chat" }
+                GlassSwitch([Mode.talk, .chat], selection: selection) { $0 == .talk ? "Talk" : "Chat" }
                 Spacer(minLength: 0)
-                RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass) { show(.menu) }
+                RoundIconButton(.menu, accessibilityLabel: "Menu", style: .glass, action: menu)
             }
         }
     }
@@ -329,12 +415,58 @@ struct HomeShell: View {
         }
         var layer = BarLayer(progress: barProgress, talkFrame: talkFrame, markerFrame: markerFrame,
                              talkState: LightBarState.forTalk(talk.phase), isPaused: covered,
-                             level: { [talk] in talk.level })
+                             level: { [talk] in talk.level }, unlock: unlock)
         #if DEBUG
         layer.recorder = BarTravelRecorder.shared
         #endif
         return layer
     }
+
+    // MARK: Unlock
+
+    // The unlock, then the routes. Everything runs on one clock from the moment Home came up
+    // (the moment Face ID or the password succeeded): the bar and the enclosure draw their own
+    // frames from it; Home's fade starts on it, at the end of the enclosure's fade, and SwiftUI
+    // runs that fade on the timeline's own curve. Nothing here touches the mic: Talk is in Ready
+    // and listens only on his tap (decision 6.4, T1).
+    private func runUnlockThenTakeRoutes() async {
+        if !unlockDone, let waiting = unlock {
+            // Home's first layout holds the main thread for a moment; the clock starts once the
+            // screen is drawing frames again, so no step of the unlock is played unseen
+            await DisplayFrames.wait(Self.framesBeforeUnlock)
+            guard !Task.isCancelled else { return }
+            let timeline = waiting.timeline, start = Date()
+            unlock = UnlockLight(start: start, timeline: timeline)
+            onUnlockStart()
+            #if DEBUG
+            UnlockRecorder.shared.stage = "running"
+            #endif
+            do { try await Self.sleep(until: start.addingTimeInterval(timeline.homeDelay)) } catch { return }
+            #if DEBUG
+            UnlockRecorder.shared.homeShownAt = Date()
+            #endif
+            withAnimation(Theme.Motion.unlockHome(timeline)) { homeShown = true }
+            // Chat opens first: the bar now travels from Talk's slot to Chat's mark
+            if opensOnChat { switchTo(.chat) }
+            do { try await Self.sleep(until: start.addingTimeInterval(timeline.end)) } catch { return }
+            unlock = nil
+            unlockDone = true
+            #if DEBUG
+            UnlockRecorder.shared.stage = "done"
+            #endif
+            showListIfAsked()
+        }
+        await push.tabAppeared()
+    }
+
+    // A wake never comes early, so Home can only start late against the clock, never before the
+    // enclosure has gone
+    private static func sleep(until date: Date) async throws {
+        try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+    }
+
+    // Screen refreshes to wait, after Home's first layout, before the unlock's clock starts
+    private static let framesBeforeUnlock = 2
 
     private func show(_ route: ShellRoute) {
         // A keyboard left open in Chat would sit over the screen being pushed
@@ -365,9 +497,10 @@ struct HomeShell: View {
         }
     }
 
-    // nova://sessions opens Menu, then Sessions, in place of selecting a tab
+    // nova://sessions opens Menu, then Sessions, in place of selecting a tab. Held while the
+    // unlock runs; its end asks again.
     private func showListIfAsked() {
-        guard sessions.wantsList else { return }
+        guard unlockDone, sessions.wantsList else { return }
         path = [.menu, .sessions]
         sessions.wantsList = false
     }

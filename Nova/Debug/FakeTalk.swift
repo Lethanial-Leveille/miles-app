@@ -143,6 +143,7 @@ struct FakeTalkProbe: View {
                     + " calls=\(FixtureData.approvalCalls.count)"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
                     + " talkBodies=\(TalkHome.bodyCount) hit=\(recorder.lastOverlap.replacingOccurrences(of: " ", with: "_"))"
+                    + Self.unlockPart
                     + " last=\(sent.last ?? "")"
                 Text(line)
                     .font(.system(size: 4))
@@ -154,6 +155,19 @@ struct FakeTalkProbe: View {
                     .accessibilityIdentifier("talk.probe")
             }
         }
+    }
+
+    // The unlock's stage, where the bar slept and where Talk's bar started, the frames sampled,
+    // frames with the enclosure and Home both showing, text crossing the enclosure or the bar,
+    // the enclosure's largest scale, push sheets shown and how many came before the unlock ended
+    private static var unlockPart: String {
+        let unlock = UnlockRecorder.shared
+        return " unlock=\(unlock.stage)"
+            + " lockBar=\(UnlockRecorder.point(unlock.lockBar)) talkBar=\(UnlockRecorder.point(unlock.talkBar))"
+            + " unlockSamples=\(unlock.samples) moved=\(unlock.moved) move=\(unlock.lastMove) both=\(unlock.both) crossed=\(unlock.crossed)"
+            + " grew=\(String(format: "%.2f", unlock.maxScale))"
+            + " routes=\(unlock.routesShown) early=\(unlock.routesEarly)"
+            + " reduced=\(MotionPreference.forced ? 1 : 0)"
     }
 }
 #endif

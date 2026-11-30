@@ -71,6 +71,73 @@ enum DebugLaunch {
     static var reportsSwipe: Bool { ProcessInfo.processInfo.arguments.contains("-novaReportSwipe") }
 }
 
+// MARK: Unlock
+
+// -novaUnlock                  with -novaFixtures: starts on the lock screen instead of signed in
+// -novaUnlockFaceID match      how Face ID answers: match (default), fail, or real (the real
+//                              LocalAuthentication prompt, matched from the Mac with the
+//                              simulator's own notification:
+//                              xcrun simctl spawn <udid> notifyutil -p com.apple.BiometricKit_Sim.pearl.match)
+// -novaUnlockDelay 1           how long the fake Face ID takes to answer, in seconds
+// -novaPushRoutes "approval:13@0,session:3@6"
+//                              push taps delivered that many seconds after launch, before or after
+//                              the unlock (approval:<id>, approvals, session:<id>, sessions)
+// The password that opens the fixtures is the one below; any other is refused as incorrect.
+// Nothing here reads or writes the Keychain or reaches the network.
+enum FixtureUnlock {
+    static var isOn: Bool { NovaFixtures.isActive && ProcessInfo.processInfo.arguments.contains("-novaUnlock") }
+    static var faceID: String { UserDefaults.standard.string(forKey: "novaUnlockFaceID") ?? "match" }
+    static var delay: Double { UserDefaults.standard.string(forKey: "novaUnlockDelay").flatMap(Double.init) ?? 1 }
+    // Made up, and opens nothing but the fixtures
+    static let password = "open sesame"
+
+    static func biometrics() async throws {
+        switch faceID {
+        case "real":
+            try await AuthService.authenticateWithBiometrics()
+        case "fail":
+            try await Task.sleep(for: .seconds(delay))
+            throw AuthError.biometricsFailed
+        default:
+            try await Task.sleep(for: .seconds(delay))
+        }
+    }
+
+    static func login(password given: String) async throws {
+        try await Task.sleep(for: .seconds(0.4))
+        guard given == password else { throw AuthError.invalidCredentials }
+    }
+
+    // The taps -novaPushRoutes asks for, each at its moment after launch
+    static func deliverRoutesIfAsked() async {
+        guard NovaFixtures.isActive, let spec = UserDefaults.standard.string(forKey: "novaPushRoutes") else { return }
+        let launched = Date()
+        for item in spec.split(separator: ",") {
+            let parts = item.split(separator: "@").map(String.init)
+            guard let route = route(parts[0]) else { continue }
+            let at = parts.count > 1 ? Double(parts[1]) ?? 0 : 0
+            let wait = launched.addingTimeInterval(at).timeIntervalSinceNow
+            if wait > 0 {
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            }
+            NSLog("[NovaFixtures] push tap delivered: \(parts[0])")
+            PushRouter.shared.deliver(route)
+        }
+    }
+
+    private static func route(_ text: String) -> PushRoute? {
+        let parts = text.split(separator: ":").map(String.init)
+        let id = parts.count > 1 ? Int(parts[1]) : nil
+        switch parts[0] {
+        case "approval":  return .openApproval(id: id)
+        case "approvals": return .openApproval(id: nil)
+        case "session":   return id.map { .session(id: $0) }
+        case "sessions":  return .sessionList
+        default:          return nil
+        }
+    }
+}
+
 // MARK: The protocol
 
 nonisolated final class FixtureURLProtocol: URLProtocol {

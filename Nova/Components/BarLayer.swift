@@ -48,6 +48,8 @@ struct BarLayer: View, Animatable {
     // The bar's loop stops while nobody can see it (a screen is pushed over Home)
     let isPaused: Bool
     let level: () -> Float
+    // The unlock under way, if any: the bar lights in Talk's slot and settles into Ready there
+    var unlock: UnlockLight? = nil
     #if DEBUG
     var recorder: BarTravelRecorder?
     #endif
@@ -57,7 +59,8 @@ struct BarLayer: View, Animatable {
         set { progress = newValue }
     }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { MotionPreference.reduced(systemReduceMotion) }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -86,7 +89,7 @@ struct BarLayer: View, Animatable {
     }
 
     private func fullBar(in frame: CGRect) -> some View {
-        LightBar(state: talkState, level: level, isPaused: isPaused)
+        LightBar(state: talkState, level: level, isPaused: isPaused, unlock: unlock)
             .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX, y: frame.minY)
     }

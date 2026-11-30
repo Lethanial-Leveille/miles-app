@@ -43,14 +43,8 @@ struct NovaApp: App {
     }
 
     private var app: some View {
-        Group {
-            if authManager.isAuthenticated {
-                HomeShell()
-            } else {
-                LoginView()
-                    .task { await attemptBiometricResume() }
-            }
-        }
+        // The lock screen, or Home; the unlock carries one into the other
+        UnlockGate()
         .environmentObject(authManager)
         // nova://session/<id> and nova://sessions, from a link or a Shortcut. Held by the
         // router until the home shell is up, so a link opened while logged out still lands.
@@ -83,15 +77,6 @@ struct NovaApp: App {
                 await DeviceToken.ensure()
                 await PushService.enable()
             }
-        }
-    }
-
-    // On launch, try to skip the password screen if a valid token exists in Keychain
-    private func attemptBiometricResume() async {
-        do {
-            try await authManager.loginWithBiometrics()
-        } catch {
-            // Token invalid or FaceID cancelled — stay on login screen
         }
     }
 }
