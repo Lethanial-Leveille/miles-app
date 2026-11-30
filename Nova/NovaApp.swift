@@ -10,12 +10,23 @@ struct NovaApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
+                #if DEBUG
+                if CommandLine.arguments.contains("-NovaUITestTasks") {
+                    UITestTasksHarness()
+                } else if authManager.isAuthenticated {
+                    MainTabView()
+                } else {
+                    LoginView()
+                        .task { await attemptBiometricResume() }
+                }
+                #else
                 if authManager.isAuthenticated {
                     MainTabView()
                 } else {
                     LoginView()
                         .task { await attemptBiometricResume() }
                 }
+                #endif
             }
             .environmentObject(authManager)
             // nova://session/<id> and nova://sessions, from a link or a Shortcut. Held by the

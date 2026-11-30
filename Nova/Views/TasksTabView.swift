@@ -3,9 +3,14 @@ import SwiftUI
 // Today, the next two days and the backlog. The Pi's day starts at 4am, so just after
 // midnight "Today" is still yesterday's date; the server's labels are shown as sent.
 struct TasksTabView: View {
-    @StateObject private var state = TasksTabState()
+    @StateObject private var state: TasksTabState
     @State private var showingNew = false
     @State private var repeatTask: NovaTask?
+
+    // A state can be passed in for the debug UI test fake; the app passes none
+    init(state: TasksTabState? = nil) {
+        _state = StateObject(wrappedValue: state ?? TasksTabState())
+    }
 
     var body: some View {
         NavigationStack {
@@ -254,6 +259,9 @@ private struct TaskRowView: View {
                         .strikethrough(task.isDone)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
+                        // The title line, the full width of the row. The badge line below has
+                        // its own 44pt buttons, so the two never overlap.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .onTapGesture { startEditing() }
                         .accessibilityAddTraits(.isButton)
@@ -335,7 +343,7 @@ private struct TaskRowView: View {
     @ViewBuilder
     private var badges: some View {
         if task.dueDate != nil || task.mustDo || task.hasBlock || task.daily || task.isTrack {
-            HStack(spacing: 10) {
+            HStack(spacing: 4) {
                 if let due = task.dueDate {
                     badge("Due \(TaskDate.display(due))",
                           color: task.overdue ? Theme.alert : Theme.textSecondary)
@@ -351,7 +359,12 @@ private struct TaskRowView: View {
                 if task.daily {
                     // Opens the detail sheet that changes the days or stops the repeat
                     Button(action: onRepeat) {
+                        // 44pt tall with room around it: a thumb near the badge line must
+                        // reach this button, not the title above it
                         badge(task.repeatLabel ?? "Daily", color: Theme.accent, icon: "repeat")
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Repeats \(task.repeatLabel ?? "daily"). Change")

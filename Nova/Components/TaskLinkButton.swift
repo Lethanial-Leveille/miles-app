@@ -7,11 +7,14 @@ import UIKit
 struct TaskLinkButton: View {
     let link: TaskLink
 
+    // Swapped by the debug UI test fake so a tap is recorded, not followed
+    static var open: (URL) -> Void = { UIApplication.shared.open($0) }
+
     var body: some View {
         switch link.presentation(canOpen: { UIApplication.shared.canOpenURL($0) }) {
         case .button(let url):
             Button {
-                UIApplication.shared.open(url)
+                TaskLinkButton.open(url)
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: link.kind == "app" ? "book" : "play.circle")
@@ -24,6 +27,11 @@ struct TaskLinkButton: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: 1))
+                // The button is 44pt tall with room around the capsule, so a thumb near it
+                // reaches it and never the title above
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(link.label)
