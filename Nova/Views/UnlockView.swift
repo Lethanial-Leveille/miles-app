@@ -20,6 +20,8 @@ struct UnlockGate: View {
     // The controls follow the login a moment later, in their own fade; the stage and Home swap
     // in the same frame, with no animation, so the bar never moves
     @State private var controlsShown = false
+    // Counts the times the app was locked again, for the controls' identity
+    @State private var locks = 0
 
     var body: some View {
         ZStack {
@@ -35,15 +37,22 @@ struct UnlockGate: View {
             // Above Home while they fade, so they leave over the enclosure rather than vanish
             if controlsShown {
                 UnlockControls()
+                    // A fresh set of controls for every lock: a login that went through leaves
+                    // them busy ("Unlocking"), and a session lost before they had gone (a 401, or
+                    // the token found expired on return) must not bring that back disabled
+                    .id(locks)
                     .transition(.opacity)
                     // A view on its way out of a ZStack is drawn under the others unless it
                     // keeps its place
                     .zIndex(1)
+                    // Once Home is taking over they are only fading out: VoiceOver moves on
+                    .accessibilityHidden(authManager.isAuthenticated)
             }
         }
         // Shown on the lock screen at once; hidden at once on a launch already signed in, and by
         // Home's unlock otherwise
         .onChange(of: authManager.isAuthenticated, initial: true) { old, signedIn in
+            if !signedIn && old != signedIn { locks += 1 }
             if !signedIn || old == signedIn { controlsShown = !signedIn }
         }
         #if DEBUG
@@ -107,9 +116,39 @@ struct UnlockControls: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        VStack(spacing: Theme.Unlock.controlsGap) {
-            Spacer(minLength: 0)
+        // At the bottom of the screen above the keyboard. When they do not fit (the largest text,
+        // the keyboard up, a long failure, a small phone) they scroll below the header instead of
+        // pushing into it.
+        GeometryReader { proxy in
+            ScrollView {
+                controls
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .bottom)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.bottom)
+        }
+        // The wordmark sits in the header's room, growing downward at large text sizes so the
+        // header's own height, and so the bar's place, never changes
+        .novaHeaderBar {
+            ShellHeaderPlaceholder()
+                .overlay(alignment: .top) {
+                    Text("Nova")
+                        .novaDisplay(Theme.TypeSize.wordmark)
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
+        }
+        // Once Home is taking over, these are only fading out
+        .allowsHitTesting(!authManager.isAuthenticated)
+        // Face ID first: asked for as soon as the lock screen shows, as before. A cancel or a
+        // failure here stays quiet; the button asks again and says why it failed.
+        .task { await attemptBiometricResume() }
+    }
 
+    private var controls: some View {
+        VStack(spacing: Theme.Unlock.controlsGap) {
             if let errorMessage {
                 failureLine(errorMessage)
                     .transition(.opacity)
@@ -129,27 +168,11 @@ struct UnlockControls: View {
             }
         }
         .padding(.horizontal, Theme.Unlock.controlsSide)
+        // Clear of the wordmark, which grows down out of the header at large text sizes
+        .padding(.top, Theme.Unlock.controlsTop)
         .padding(.bottom, Theme.Unlock.controlsBottom)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Theme.Motion.standard, value: showPassword)
         .animation(Theme.Motion.standard, value: errorMessage)
-        // The wordmark sits in the header's room, growing downward at large text sizes so the
-        // header's own height, and so the bar's place, never changes
-        .novaHeaderBar {
-            ShellHeaderPlaceholder()
-                .overlay(alignment: .top) {
-                    Text("Nova")
-                        .novaDisplay(Theme.TypeSize.wordmark)
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize()
-                        .accessibilityAddTraits(.isHeader)
-                }
-        }
-        // Once Home is taking over, these are only fading out
-        .allowsHitTesting(!authManager.isAuthenticated)
-        // Face ID first: asked for as soon as the lock screen shows, as before. A cancel or a
-        // failure here stays quiet; the button asks again and says why it failed.
-        .task { await attemptBiometricResume() }
     }
 
     // MARK: Parts
@@ -237,18 +260,25 @@ struct UnlockControls: View {
             } catch {
                 errorMessage = error.localizedDescription
                 isLoading = false
-                fieldFocused = true
+                // The field is disabled until this update lands, and a disabled field cannot
+                // take focus, so the keyboard comes back on the next turn
+                Task { @MainActor in fieldFocused = true }
             }
         }
     }
 
     private func attemptBiometricResume() async {
         #if DEBUG
-        // -novaUnlockStart password|refused: opens on the password, or on a refused password,
-        // for the screenshots
+        // -novaUnlockStart password|typed|refused: opens on the password (typed: with something
+        // typed and the keyboard up), or on a refused password, for the screenshots
         switch FixtureUnlock.start {
         case "password":
             showPassword = true
+            return
+        case "typed":
+            showPassword = true
+            password = "not it"
+            fieldFocused = true
             return
         case "refused":
             showPassword = true

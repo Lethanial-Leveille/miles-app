@@ -63,6 +63,9 @@ struct BarLayer: View, Animatable {
     private var reduceMotion: Bool { MotionPreference.reduced(systemReduceMotion) }
 
     var body: some View {
+        #if DEBUG
+        let _ = recorder?.drawn()
+        #endif
         ZStack(alignment: .topLeading) {
             if reduceMotion {
                 // No travel: the full bar and the marker crossfade in their own places
@@ -169,9 +172,34 @@ final class BarTravelRecorder {
         talkFade = talk
         begun = Date()
         switches += 1
+        committedSwitch = 0
         lastInterrupted = interrupted
         if interrupted { midFlight += 1 }
     }
+
+    // The bar layer was drawn. The first time after a switch is the frame the switch reached the
+    // screen: SwiftUI starts the trip and both sides' fades together there, so the fades modelled
+    // here start there too, not at the tap. When the main thread stalls after a tap, timing them
+    // from the tap had them showing Chat's text long before the drawn fade did, and the check
+    // counted crossings that were never on screen. Nothing else changes: the same fades, the same
+    // readable threshold, every frame of the trip sampled.
+    func drawn() {
+        guard switches > 0, committedSwitch != switches else { return }
+        committedSwitch = switches
+        let late = max(0, Date().timeIntervalSince(begun))
+        chatFade.start = chatFade.start.addingTimeInterval(late)
+        talkFade.start = talkFade.start.addingTimeInterval(late)
+        lastCommitMs = Int(late * 1000)
+        if lastCommitMs > longestCommitMs {
+            longestCommitMs = lastCommitMs
+            longestCommit = "\(lastCommitMs)ms@s\(switches)"
+        }
+    }
+    private var committedSwitch = 0
+    private var lastCommitMs = 0
+    private var longestCommitMs = 0
+    // The longest a switch took to reach the screen, and which switch it was
+    private(set) var longestCommit = ""
     // For reading a crossing: which switch it came in, how long after it, and whether it was
     // a switch mid flight
     private var begun = Date.distantPast

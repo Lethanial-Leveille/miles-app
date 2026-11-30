@@ -89,6 +89,17 @@ final class AuthManager: ObservableObject {
     private func signedIn() {
         unlocked = true
         isAuthenticated = true
+        #if DEBUG
+        // -novaUnlockLoseSession 0.3: the session is lost that long after the login, once, the
+        // way a 401 mid unlock would take it (fixtures only, so no Keychain is touched)
+        if FixtureUnlock.isOn, let after = FixtureUnlock.loseSessionAfter, !FixtureUnlock.lostSession {
+            FixtureUnlock.lostSession = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(after))
+                self?.isAuthenticated = false
+            }
+        }
+        #endif
     }
 
     // Called when the app returns to the foreground, since a token can expire while it sits in the background

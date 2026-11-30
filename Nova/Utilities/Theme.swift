@@ -333,6 +333,8 @@ enum Theme {
         static let floorOpacity: Double     = 0.7
         // How far the lock screen's controls sit from the bottom, and the space between them
         static let controlsBottom: CGFloat  = 40
+        // Room above them when they have to scroll, below the wordmark at its largest
+        static let controlsTop: CGFloat     = 44
         static let controlsGap: CGFloat     = 14
         static let controlsSide: CGFloat    = 24
         // The status line under the wordmark and under the greeting

@@ -443,6 +443,8 @@ struct HomeShell: View {
             UnlockRecorder.shared.homeShownAt = Date()
             #endif
             withAnimation(Theme.Motion.unlockHome(timeline)) { homeShown = true }
+            // The screen VoiceOver was reading (the lock screen) is gone; start it on Home
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
             // Chat opens first: the bar now travels from Talk's slot to Chat's mark
             if opensOnChat { switchTo(.chat) }
             do { try await Self.sleep(until: start.addingTimeInterval(timeline.end)) } catch { return }

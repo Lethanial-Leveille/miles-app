@@ -156,6 +156,30 @@ final class UnlockUITests: XCTestCase {
         assertCleanUnlock(grew: "1.25")
     }
 
+    // A login from the button leaves the controls busy. If the session is lost again before they
+    // have gone (a 401 mid unlock), the lock screen comes back usable, not stuck on "Unlocking".
+    func testASessionLostMidUnlockBringsBackAUsableLockScreen() {
+        // Lost 0.2 s after the login: before the unlock has started, while the controls still show
+        launch(faceID: "fail", delay: "0.3", extra: ["-novaUnlockLoseSession", "0.2"])
+        let faceID = app.buttons["unlock.faceID"]
+        XCTAssertTrue(faceID.waitForExistence(timeout: 10))
+        waitFor(faceID.isEnabled, "the Face ID button stayed busy")
+        app.buttons["Use password"].tap()
+        let field = app.secureTextFields["unlock.password"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("open sesame")
+        app.buttons["unlock.passwordButton"].tap()
+
+        // The session goes before the unlock has run. The controls in password mode cannot show
+        // the Face ID button, so its return means fresh controls; the old ones stayed "Unlocking"
+        XCTAssertTrue(faceID.waitForExistence(timeout: 10), "no fresh lock screen after the lost session")
+        waitFor(faceID.isEnabled && faceID.label == "Unlock with Face ID",
+                "the lock screen came back busy: \(faceID.label)")
+        XCTAssertTrue(app.buttons["Use password"].isEnabled)
+        XCTAssertFalse(app.staticTexts["Unlocking"].exists)
+    }
+
     // MARK: Routes across the unlock (7.4)
 
     func testAHeldPushRouteOpensOnlyAfterTheUnlock() {
