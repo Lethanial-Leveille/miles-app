@@ -209,18 +209,28 @@ struct HomeShell: View {
         withAnimation(animation) { barProgress = toChat ? 1 : 0 }
     }
 
-    // Menu, Today or a pushed screen is over the home screen. Chat's mic and keyboard are put
-    // away then, the draft stays, and the bar stops its loop.
-    private var covered: Bool { !path.isEmpty }
+    // Menu, Today, a pushed screen or a sheet from a push is over the home screen. Chat's mic
+    // and keyboard are put away then, the draft stays, and the bar stops its loop.
+    private var covered: Bool { !path.isEmpty || push.presented != nil }
 
-    // Talk may hold the mic only while it shows, nothing covers it and the app is active
-    private var talkIsLive: Bool { mode == .talk && !covered && scenePhase == .active }
+    // Talk may hold the mic only while it shows, nothing covers it and the app is in front.
+    // Inactive is not leaving: the mic permission alert, Control Center and the notification
+    // pull down all make the scene inactive for a moment, and the first tap must survive the
+    // permission alert it raises. Locking and backgrounding both reach .background.
+    private var talkIsLive: Bool { mode == .talk && !covered && scenePhase != .background }
 
     // MARK: The bar
 
     private func barLayer(slots: [BarSlot: Anchor<CGRect>], proxy: GeometryProxy) -> some View {
         let talkFrame = slots[.talk].map { proxy[$0] }
         var markerFrame = slots[.marker].map { proxy[$0] }
+        // The newest message's row can be unloaded far up a long thread; the bar then rests at
+        // the bottom edge of the thread, in the mark column
+        if markerFrame == nil, let thread = slots[.thread].map({ proxy[$0] }) {
+            markerFrame = CGRect(x: thread.minX + Theme.Chat.sideInset,
+                                 y: thread.maxY - Theme.Glass.edgeFade - Theme.Bar.markerHeight,
+                                 width: Theme.Bar.markerWidth, height: Theme.Bar.markerHeight)
+        }
         // A marker scrolled out of the visible thread rests at the thread's edge instead
         if let marker = markerFrame, let thread = slots[.thread].map({ proxy[$0] }) {
             let inset = Theme.Glass.edgeFade

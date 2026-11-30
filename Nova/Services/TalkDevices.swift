@@ -35,20 +35,24 @@ protocol TalkVoice: AnyObject {
 final class PhoneMic: TalkMic {
     private let speech = SpeechService()
     private var words: AnyCancellable?
-    private var closing = false
+    // Bumped by every open and close, so a late callback from an earlier open never touches
+    // the current one
+    private var run = 0
 
     var level: Float { speech.inputLevel }
     var isOpen: Bool { speech.isRecording }
 
     func open(endOfSpeech: TimeInterval, names: [String],
               onWords: @escaping (String) -> Void, onEnd: @escaping () -> Void) async -> TalkMicOpened {
-        closing = false
+        run += 1
+        let mine = run
         words = speech.$transcript.dropFirst().sink { onWords($0) }
         let opened = await speech.open(silence: endOfSpeech, names: names) { [weak self] in
-            guard let self, !self.closing else { return }
+            guard let self, self.run == mine else { return }
             self.words = nil
             onEnd()
         }
+        guard run == mine else { return opened == .open ? .open : .failed }
         switch opened {
         case .open:   return .open
         case .denied: words = nil; return .denied
@@ -57,9 +61,10 @@ final class PhoneMic: TalkMic {
     }
 
     func close() {
-        closing = true
+        run += 1
         words = nil
-        if speech.isRecording { speech.stopRecording() }
+        // Always, so a start still waiting on the permission check gives up too
+        speech.stopRecording()
     }
 }
 

@@ -19,6 +19,9 @@ final class SpeechService: ObservableObject {
     private var finished: CheckedContinuation<String, Never>?
     // Called once when the current recording stops, for open(silence:names:onEnd:)
     private var onStop: (() -> Void)?
+    // Bumped by every start and every stop. A start that was overtaken while it waited for
+    // permission gives up instead of installing a second tap on the input (which throws).
+    private var starts = 0
 
     // How loud the microphone is right now, 0 to 1. Not published: it changes dozens of times a
     // second, and the Talk Mode waveform reads it once per frame instead.
@@ -49,7 +52,11 @@ final class SpeechService: ObservableObject {
     func open(silence: TimeInterval, names: [String], onEnd: @escaping () -> Void) async -> Opened {
         if isRecording { stopRecording() }
         permissionDenied = false
-        await beginRecording(silence: silence, names: names)
+        starts += 1
+        let mine = starts
+        await beginRecording(silence: silence, names: names, start: mine)
+        // Overtaken by a newer start or a stop while it waited: not this caller's recording
+        guard mine == starts else { return .failed }
         guard isRecording else { return permissionDenied ? .denied : .failed }
         onStop = onEnd
         return .open
@@ -64,6 +71,7 @@ final class SpeechService: ObservableObject {
     }
 
     func stopRecording() {
+        starts += 1
         silenceTimer?.invalidate()
         silenceTimer = nil
         audioEngine.stop()
@@ -85,11 +93,13 @@ final class SpeechService: ObservableObject {
 
     // MARK: Private
 
-    private func beginRecording(silence: TimeInterval, names: [String]) async {
+    private func beginRecording(silence: TimeInterval, names: [String], start: Int? = nil) async {
         guard await requestPermissions() else {
             permissionDenied = true
             return
         }
+        // A newer start or a stop came while the permission check waited
+        if let start, start != starts { return }
 
         do {
             let session = AVAudioSession.sharedInstance()

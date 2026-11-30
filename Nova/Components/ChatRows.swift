@@ -183,6 +183,7 @@ private extension View {
 
 // The frames of text the bar must not cross, in HomeShell's coordinates, for the debug check on
 // every frame of its trip. Nothing in a Release build.
+#if DEBUG
 struct TextFrames: Equatable {
     var chat: [CGRect] = []
     var talk: [CGRect] = []
@@ -196,6 +197,7 @@ struct MessageTextFramesKey: PreferenceKey {
         value.talk += next.talk
     }
 }
+#endif
 
 extension View {
     // A line of Chat's text (talk: false) or Talk's words (talk: true)

@@ -41,6 +41,9 @@ final class TalkSession: ObservableObject {
     // Bumped each time the mic or the voice is stopped, so a late callback from one already
     // stopped never moves Talk on
     private var micRun = 0
+    // Whether Talk wants the mic open now, so an open that finishes late knows whether a newer
+    // open owns the mic (leave it) or nobody does (close it)
+    private var micWanted = false
     private var voiceRun = 0
     private var idle: Task<Void, Never>?
     private var speaking: Task<Void, Never>?
@@ -71,6 +74,7 @@ final class TalkSession: ObservableObject {
 
         // A call or another app taking the audio ends the turn, the same as leaving Talk
         NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
                 guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
@@ -133,6 +137,7 @@ final class TalkSession: ObservableObject {
 
     private func openMic() {
         micRun += 1
+        micWanted = true
         let run = micRun
         if note?.opensSettings == true { clearNote() }
         Task {
@@ -146,9 +151,10 @@ final class TalkSession: ObservableObject {
                                             self.idle?.cancel()
                                             self.handle(.speechEnded)
                                         })
-            // Closed again while it was opening: let it go
+            // Superseded while it was opening. If a newer open owns the mic it is left alone;
+            // if Talk has closed the mic since, this recording is closed.
             guard run == micRun else {
-                if opened == .open { mic.close() }
+                if opened == .open, !micWanted { mic.close() }
                 return
             }
             switch opened {
@@ -171,6 +177,7 @@ final class TalkSession: ObservableObject {
 
     private func closeMic() {
         micRun += 1
+        micWanted = false
         idle?.cancel()
         idle = nil
         mic.close()
