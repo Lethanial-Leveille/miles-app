@@ -137,6 +137,7 @@ struct FakeTalkProbe: View {
                     + " voice=\(session.voiceIsPlaying ? "playing" : "stopped")"
                     + " sent=\(sent.count)"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps)"
+                    + " talkBodies=\(TalkHome.bodyCount)"
                     + " last=\(sent.last ?? "")"
                 Text(line)
                     .font(.system(size: 4))

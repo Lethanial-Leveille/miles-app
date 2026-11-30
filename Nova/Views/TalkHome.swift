@@ -9,10 +9,23 @@ struct TalkHome: View {
     @ObservedObject var chat: ChatService
 
     @Environment(\.openURL) private var openURL
+    // The Talk area's height, which places the bar
+    @State private var height: CGFloat = 0
+
+    private var barTop: CGFloat { max(Theme.Space.gap, height * Theme.Talk.barHeightFraction) }
+
+    #if DEBUG
+    // How often Talk's own view has redrawn, for the UI test that the level reaches the bar alone
+    static var bodyCount = 0
+    #endif
 
     var body: some View {
+        #if DEBUG
+        let _ = Self.bodyCount += 1
+        #endif
         VStack(spacing: 0) {
-            Spacer(minLength: Theme.Space.gap)
+            // The bar holds one place in every state; only the words under it change
+            Color.clear.frame(height: barTop)
 
             VStack(spacing: Theme.Talk.barToText) {
                 // The bar's slot: the full LightBar frame, glow and reflection included
@@ -52,6 +65,7 @@ struct TalkHome: View {
             Color.clear.frame(height: Theme.Talk.pinnedReserve)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         // The whole area below the header is the target, not only the bar (T9)
         .contentShape(Rectangle())
         .onTapGesture { session.tap() }
@@ -75,7 +89,11 @@ struct TalkHome: View {
                 .lineLimit(Theme.Talk.bigLines)
                 // A long sentence keeps its newest words in view while he speaks
                 .truncationMode(session.phase == .listening ? .head : .tail)
+                // At the largest sizes his words keep their room; the reply line gives way, and
+                // the whole reply is in Chat
+                .layoutPriority(1)
                 .accessibilityIdentifier("talk.big")
+                .reportsMessageText(talk: true)
             if let small {
                 Text(small)
                     .novaText(Theme.TypeSize.lead, lineHeight: Theme.LineHeight.card)
@@ -83,6 +101,7 @@ struct TalkHome: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(Theme.Talk.smallLines)
                     .accessibilityIdentifier("talk.small")
+                    .reportsMessageText(talk: true)
             }
         }
         .frame(maxWidth: .infinity)

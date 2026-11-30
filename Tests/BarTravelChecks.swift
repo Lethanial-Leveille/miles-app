@@ -36,6 +36,14 @@ struct BarTravelChecks {
                 p += 0.01
             }
 
+            // Until columnAt it stays at Talk's height, where there are no words
+            var q: CGFloat = 0
+            while q <= BarTravel.columnAt {
+                let f = BarTravel.frame(from: talk, to: marker, progress: q)
+                precondition(abs(f.midY - talk.midY) < 0.001, "q \(q) left Talk's height")
+                q += 0.01
+            }
+
             // The width only ever shrinks, and the vertical move never overshoots
             var last = talk.width
             for step in 0...100 {

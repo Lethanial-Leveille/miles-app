@@ -16,8 +16,8 @@ Watch the full demo on LinkedIn: [linkedin.com/in/lethanial-lee-leveille](https:
 
 ## Features
 
-- **Talk Mode**: a full screen spoken conversation. Nova listens, answers in the same ElevenLabs voice she uses in my room, then waits for a tap before listening again. A six bar waveform follows my voice while she listens and hers while she speaks. Tap to talk, to send early, or to cut her off and answer.
-- **Streaming chat** over Server Sent Events. Replies appear as they are written, and while a tool runs the indicator says what she is doing ("Checking your calendar"). Return sends; tap the conversation, swipe down on it, or use the keyboard button in the composer to put the keyboard away.
+- **Talk**: a spoken conversation on the home screen, under one lit bar that breathes when ready, follows my voice while listening, carries a travelling light while she thinks and pulses with her voice while she speaks. Nova answers in the same ElevenLabs voice she uses in my room. It only starts listening on a tap; a tap sends what I said at once, listens again while she thinks (her earlier answer still lands in Chat, with a note when it does), or cuts her off; a long press stops everything. After she answers it listens again by itself, and rests after 8 seconds of quiet. Leaving Talk, or the app, always puts the mic away.
+- **Streaming chat** over Server Sent Events. Replies appear as they are written, and while a tool runs the line where her answer will arrive says what she is doing ("Checking your calendar"). My messages are raised bubbles on the right; hers are plain text with a small lit mark, and the mark beside her newest one is Talk's bar itself, which travels there when I switch. Return sends; tap the conversation, swipe down on it, or use the keyboard button in the message bar to put the keyboard away.
 - **Markdown replies** rendered by a parser written for this app: headings, nested lists, quotes, code blocks and tables.
 - **One conversation across devices**: chat opens on the last 20 messages, including what was said out loud in the room, marked with a speaker icon.
 - **Face ID login that survives token expiry**, with 60 minute JWTs renewed quietly in the background.
@@ -72,18 +72,16 @@ LoginView
 
 The backend has no refresh token, only access tokens that last an hour. So the app renews a token during its last 10 minutes, and a password login also stores the password in a Keychain item that only Face ID can unlock. When the hour does run out, Face ID reads it and logs in fresh, and the user never types the password again.
 
-### Talk Mode
+### Talk
 
 ```
-TalkSession loop
-   ├─ listen   SpeechService.listen()  →  one utterance, ended by 1.2s of silence or a tap
-   ├─ send     ChatService.send(channel: .voice)  →  POST /chat/stream
-   ├─ speak    POST /speak with the finished reply  →  mp3 stream  →  VoicePlayer
-   ├─ wait     for a tap, so a quiet room is never taken as the next turn
-   └─ repeat until closed
+Ready ──tap──> Listening ──tap, or 1.2 s after the last words──> Thinking ──reply──> Speaking
+  ^               │ nothing heard and a tap, or 8 s of quiet          │ tap: listen again   │ tap: cut off, listen
+  │               v                                                    v                     │ she finishes: listen
+  └──────────── Ready <──── long press from anywhere, or leaving Talk or the app ────────────┘
 ```
 
-The `voice` channel asks Nova to write for the ear: no markdown, symbols spelled out. Every turn goes through the same `ChatService` as typing, so a spoken conversation is in the chat afterwards.
+The rules (T1 to T9 in `docs/work/nova-redesign-plan.md`) are one pure function, `TalkRules`, checked by `Tests/TalkRulesChecks.swift`. `TalkSession` only carries out what it returns, through a `TalkMic` (the on device recognizer) and a `TalkVoice` (`POST /speak`, streamed into VoicePlayer). Every turn goes through the same `ChatService` as typing, on the `voice` channel, which asks Nova to write for the ear. A turn that reached the Pi always finishes there and lands in Chat, even when Talk stopped waiting for it; words said meanwhile are held and sent the moment it finishes, since the Pi takes one turn at a time. The timings live in `Theme.Talk`.
 
 VoicePlayer starts on the first chunk of the mp3 instead of waiting for the whole file: AudioFileStream finds the frames, AVAudioConverter decodes them, and an AVAudioPlayerNode plays each piece as it arrives. The recognizer is given the family's names, so it stops hearing them as other words. Each turn logs one `[Nova] Talk turn` line to the console with the time spent at every step, from the last words heard to her voice.
 
@@ -96,8 +94,9 @@ NovaApp
           └─ HomeShell (when isAuthenticated). No tabs.
                  ├─ header: Today button, Talk and Chat switch, Menu button
                  ├─ Talk and Chat, both always mounted, crossfading
-                 │      ├─ TalkHome (light bar, greeting; a tap opens TalkView)
-                 │      └─ ChatView (streamed chat, speech input)
+                 │      ├─ TalkHome (TalkSession: the whole area is the tap target)
+                 │      └─ ChatView (streamed chat, dictation)
+                 ├─ BarLayer: the one light bar, over both, moved between their slots
                  └─ one NavigationStack for everything pushed
                         ├─ TodayView (week strip, schedule, tasks) → CalendarView (whole week)
                         └─ MenuView
@@ -155,13 +154,13 @@ Shared pieces live in `Nova/Components`: `PillButton`, `PillButtonPair`, `Card`,
 
 A service that is down is still shown by shape rather than colour: a hollow dot and the word DOWN. Dark mode is forced via `.preferredColorScheme(.dark)`, intentionally.
 
-The app icon is a custom voice waveform mark (six bars on pure black), and the same six bars animate on the login screen and in Talk Mode.
+The app icon is a custom voice waveform mark (six bars on pure black), and the same six bars animate on the login screen.
 
 ---
 
 ### Fixtures (debug builds only)
 
-Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`. None of this code exists in a Release build.
+Launch a Debug build with `-novaFixtures` to run signed in with made up people, tasks, events, approvals and history, and no network: every request is answered by a `URLProtocol` on the shared session, and anything it has no answer for fails with a logged error. The Keychain is not touched, and push registration, Health sync and location are off. `-novaFixturesEmpty` empties every list and `-novaFixturesFail` fails every request, for the empty and failed states. Other arguments reach a screen without tapping: `-novaStartScreen talk|chat|menu|today|calendar|approvals|memory|lists|reminders|sessions|settings|history`, `-novaChatScrollTo 6`, `-novaStartDay 1`, `-novaScrollToEnd`, `-novaFixturesBacklog 7`, `-novaReportSwipe`, and `-novaDriveSwitch` or `-novaDriveTalk` to switch sides or tap Talk through a turn on a timer, for repeatable recordings. `-novaFakeTalk` swaps in a fake mic and voice (`-novaFakeSpeech "Add milk"`, `-novaFakeVoiceSeconds 3`, `-novaTalkIdleTimeout 2`, `-novaFixturesTurnDelay 2`; the full list is in `Nova/Debug/FakeTalk.swift`), which is how `NovaUITests/TalkRulesUITests` checks every Talk rule with no microphone, speaker or server. None of this code exists in a Release build.
 
 ## Project Structure
 
@@ -173,13 +172,12 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 ├── Views/
 │   ├── LoginView.swift        # Animated waveform, Face ID, password
 │   ├── HomeShell.swift        # The root: header, Talk and Chat, the one NavigationStack
-│   ├── TalkHome.swift         # Talk side for now: bar, greeting, tap opens Talk Mode
+│   ├── TalkHome.swift         # Talk: the bar's slot, what was said, notes, the whole area a target
 │   ├── MenuView.swift         # Chats by day, then Approvals, Memory, Lists and the rest
 │   ├── TodayView.swift        # Week strip, schedule, tasks, Add a task
 │   ├── DayLogView.swift       # One day of the conversation log
 │   ├── NewTaskSheet.swift     # Add a task
 │   ├── ChatView.swift         # Streamed chat, composer, mic
-│   ├── TalkView.swift         # Full screen Talk Mode
 │   ├── HistoryView.swift      # Grouped by day, search
 │   ├── SettingsView.swift     # Entry point for every screen below
 │   ├── SystemView.swift       # Diagnostics
@@ -190,10 +188,12 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   └── ListsView.swift        # Every list, and one list to check off
 │
 ├── Components/
-│   ├── ThreadMessage.swift    # One message on the conversation thread
+│   ├── ChatRows.swift         # Chat's bubbles, Nova's lines with their marks, timestamps
+│   ├── ThreadMessage.swift    # One message on a session thread
 │   ├── MarkdownText.swift     # Renders parsed markdown blocks
 │   ├── NovaTypingIndicator.swift # Nova thinking: a purple ring on the thread
-│   ├── TalkWaveform.swift     # The six bars, driven by audio level
+│   ├── BarLayer.swift         # The one light bar, its slots, and the trip between them
+│   ├── BarTravel.swift        # The trip's path, pure geometry
 │   ├── MemoryEditor.swift
 │   ├── ScreenHeader.swift
 │   ├── SectionLabel.swift     # The small uppercase label above a group
@@ -208,7 +208,8 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 ├── Fonts/                     # Space Grotesk and Inter, with their OFL licences
 ├── Debug/
 │   ├── ComponentGallery.swift # Debug builds only, behind -novaGallery
-│   └── Fixtures.swift         # Debug builds only, behind -novaFixtures
+│   ├── Fixtures.swift         # Debug builds only, behind -novaFixtures
+│   └── FakeTalk.swift         # Debug builds only: fake mic and voice, the probe the UI tests read
 │
 ├── Services/
 │   ├── APIService.swift       # Every route, SSE parsing, 401 handling
@@ -220,8 +221,10 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 │   ├── PushService.swift      # Push permission and token, and the app delegate APNs needs
 │   ├── HealthService.swift    # Reads HealthKit and sends a copy to the Pi
 │   ├── SpeechService.swift    # SFSpeechRecognizer, on device only
-│   ├── TalkSession.swift      # The Talk Mode loop
-│   ├── TalkPhase.swift        # Where a Talk turn is
+│   ├── TalkSession.swift      # Carries out the Talk rules with the mic, voice and chat
+│   ├── TalkRules.swift        # The Talk rules T1 to T9, a pure function
+│   ├── TalkDevices.swift      # The mic and voice Talk uses, and their protocols
+│   ├── TalkPhase.swift        # Ready, listening, thinking, speaking
 │   ├── TalkTiming.swift       # Per turn latency line for the console
 │   └── VoicePlayer.swift      # Streams Nova's voice as it arrives, awaitable
 │
@@ -242,9 +245,9 @@ Nova.entitlements              # Capabilities the app is signed with (push)
 
 **No third party dependencies.** Every line in this app is either Swift standard library or Apple framework, including the markdown parser. This was a deliberate constraint to deepen Swift fluency and avoid SPM/CocoaPods overhead for a single developer project.
 
-**One voice, synthesized once.** Nova's voice runs on ElevenLabs `eleven_v3`, which voices every request on its own. Sending a reply one sentence at a time would start audio sooner, but she comes back sounding like a different speaker partway through. So Talk Mode waits for the finished reply and asks for it whole. It costs about a second before she starts, and she sounds like herself.
+**One voice, synthesized once.** Nova's voice runs on ElevenLabs `eleven_v3`, which voices every request on its own. Sending a reply one sentence at a time would start audio sooner, but she comes back sounding like a different speaker partway through. So Talk waits for the finished reply and asks for it whole. It costs about a second before she starts, and she sounds like herself.
 
-**A turn that started is never retried.** A chat turn can create calendar events or set timers, and the Pi finishes it even if the phone loses the connection. Sending it again would run those tools twice. So only a stream that never opened falls back to the blocking route, and closing Talk Mode mid turn still lets the reply land in the chat.
+**A turn that started is never retried.** A chat turn can create calendar events or set timers, and the Pi finishes it even if the phone loses the connection. Sending it again would run those tools twice. So only a stream that never opened falls back to the blocking route, and leaving Talk mid turn still lets the reply land in the chat.
 
 **Streaming with a reset.** When Nova calls a tool, the sentence she wrote beforehand is not part of the answer. The stream sends a `reset` event, and the app drops that bubble and starts the reply over rather than showing text that never makes it into history.
 

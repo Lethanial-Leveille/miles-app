@@ -339,6 +339,9 @@ enum Theme {
         static let barToText: CGFloat = 44
         // The band at the bottom of Talk kept for the pinned approval card (piece 4)
         static let pinnedReserve: CGFloat = 0
+        // Where the top of the bar's frame sits, as a fraction of the Talk area's height, so the
+        // words have room under it at every text size
+        static let barHeightFraction: CGFloat = 0.2
         // Talk's words keep the mockup's 28 point sides
         static let sideInset: CGFloat = 28
         static let hintBottom: CGFloat = 16

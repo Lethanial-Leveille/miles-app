@@ -53,6 +53,9 @@ enum NovaFixtures {
 // -novaScrollToEnd       scrolls Today and Menu to their last row
 // -novaFixturesBacklog 7 how many backlog tasks the fixtures hold (default 3)
 // -novaReportSwipe       logs whether the edge swipe back would begin, a second after each screen
+// -novaDriveSwitch       switches Talk and Chat on a timer, both ways and interrupted, for videos
+// -novaDriveTalk         taps Talk through one turn on a timer (listen, send), for videos
+// The Talk fakes (-novaFakeTalk and friends) are listed in FakeTalk.swift
 enum DebugLaunch {
     static var startScreen: String? { UserDefaults.standard.string(forKey: "novaStartScreen") }
 

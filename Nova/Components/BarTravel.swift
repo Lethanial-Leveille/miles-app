@@ -5,10 +5,10 @@ import CoreGraphics
 //
 // progress 0 is the Talk slot (the full bar), 1 is the marker slot beside Nova's newest message.
 // The left end leads, as in the mockup: the bar shrinks toward its left end while that end glides
-// to the marker. Width and the horizontal move finish by `columnAt`; the rest of the way is a
-// straight drop or rise inside the marker column, left of every line of message text. Chat only
-// becomes visible after Theme.Motion.chatRevealDelay, by which point the curve has passed
-// columnAt, so the bar never crosses text you can read. The return trip plays the same path
+// to the marker column at Talk's height, where nothing is written. By `columnAt` it is marker
+// sized in the column; the rest of the way is a straight drop or rise inside that column, left of
+// every line of message text, while Talk's words have faded and before Chat's appear. So the bar
+// never crosses text you can read. The return trip plays the same path
 // backwards in time (Theme.Motion.barReturn), so it leaves the column only after Chat has faded.
 enum BarTravel {
     // The fraction of the trip by which the bar is marker sized and in the marker column
@@ -22,8 +22,10 @@ enum BarTravel {
         let width = lerp(talk.width, marker.width, eased)
         let height = lerp(talk.height, marker.height, eased)
         let minX = lerp(talk.minX, marker.minX, eased)
-        // Up or down the whole way, so the move reads as one glide
-        let midY = lerp(talk.midY, marker.midY, p)
+        // Only then up or down, inside the column: across Talk's own words the bar would pass
+        // over the greeting while it is still fading
+        let down = max(0, (p - columnAt) / (1 - columnAt))
+        let midY = lerp(talk.midY, marker.midY, down)
         return CGRect(x: minX, y: midY - height / 2, width: width, height: height)
     }
 

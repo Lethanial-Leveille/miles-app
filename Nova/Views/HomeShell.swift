@@ -98,7 +98,8 @@ struct HomeShell: View {
             }
             #if DEBUG
             .onPreferenceChange(MessageTextFramesKey.self) { frames in
-                BarTravelRecorder.shared.textFrames = frames
+                BarTravelRecorder.shared.chatFrames = frames.chat
+                BarTravelRecorder.shared.talkFrames = frames.talk
             }
             #endif
             .novaHeaderBar { header }
@@ -147,6 +148,8 @@ struct HomeShell: View {
         .onChange(of: sessions.wantsList) { showListIfAsked() }
         #if DEBUG
         .task(id: path) { await reportSwipeIfAsked() }
+        .task { await driveSwitchIfAsked() }
+        .task { await driveTalkIfAsked() }
         #endif
     }
 
@@ -285,6 +288,27 @@ struct HomeShell: View {
         case "history":   return (fallback, [.menu, .history])
         default:          return (fallback, [])
         }
+    }
+
+    // -novaDriveSwitch: switches on a timer for the screen recordings, both ways, then once
+    // interrupted mid flight, so every video shows the same moves
+    private func driveSwitchIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-novaDriveSwitch") else { return }
+        let steps: [(Double, Mode)] = [(2, .chat), (2, .talk), (2, .chat), (0.3, .talk), (2, .chat), (0.25, .talk)]
+        for (wait, target) in steps {
+            try? await Task.sleep(for: .seconds(wait))
+            switchTo(target)
+        }
+    }
+
+    // -novaDriveTalk: taps Talk through a whole turn on a timer for the recordings: listen at
+    // 1.5 s, send at 4 s (Thinking, then Speaking when the fixture answers)
+    private func driveTalkIfAsked() async {
+        guard ProcessInfo.processInfo.arguments.contains("-novaDriveTalk") else { return }
+        try? await Task.sleep(for: .seconds(1.5))
+        talk.tap()
+        try? await Task.sleep(for: .seconds(2.5))
+        talk.tap()
     }
 
     // -novaReportSwipe: a second after each screen settles, say whether the edge swipe would begin

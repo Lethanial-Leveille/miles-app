@@ -276,6 +276,23 @@ final class TalkRulesUITests: XCTestCase {
         assertState("listening", mic: "open", voice: "stopped")
     }
 
+    // MARK: Redraws (plan rule m)
+
+    // The bar reads the level itself every frame; the rest of Talk must not redraw for it. While
+    // listening to a silent fake mic (a level that changes every frame, no words), Talk's view
+    // redraws a handful of times at most, never once per frame.
+    func testOnlyTheBarRedrawsForTheLevel() {
+        launch(extra: ["-novaTalkIdleTimeout", "30"])
+        tapTalk()
+        waitFor("phase", "listening")
+        Thread.sleep(forTimeInterval: 0.5)
+        let before = Int(value("talkBodies")) ?? 0
+        Thread.sleep(forTimeInterval: 3)
+        let after = Int(value("talkBodies")) ?? 0
+        XCTAssertEqual(value("phase"), "listening")
+        XCTAssertLessThanOrEqual(after - before, 3, "Talk redrew \(after - before) times in 3 s of listening")
+    }
+
     // MARK: The bar's trip
 
     // Mockup correction (piece 3): on every frame of both trips while Chat's text is readable,

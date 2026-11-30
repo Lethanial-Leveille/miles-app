@@ -181,21 +181,32 @@ private extension View {
     }
 }
 
-// The frames of message text, in HomeShell's coordinates, for the debug check that the bar never
-// crosses text while it travels. Nothing in a Release build.
+// The frames of text the bar must not cross, in HomeShell's coordinates, for the debug check on
+// every frame of its trip. Nothing in a Release build.
+struct TextFrames: Equatable {
+    var chat: [CGRect] = []
+    var talk: [CGRect] = []
+}
+
 struct MessageTextFramesKey: PreferenceKey {
-    static let defaultValue: [CGRect] = []
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) { value += nextValue() }
+    static let defaultValue = TextFrames()
+    static func reduce(value: inout TextFrames, nextValue: () -> TextFrames) {
+        let next = nextValue()
+        value.chat += next.chat
+        value.talk += next.talk
+    }
 }
 
 extension View {
+    // A line of Chat's text (talk: false) or Talk's words (talk: true)
     @ViewBuilder
-    func reportsMessageText() -> some View {
+    func reportsMessageText(talk: Bool = false) -> some View {
         #if DEBUG
         background {
             GeometryReader { proxy in
+                let frame = proxy.frame(in: .named(HomeShell.space))
                 Color.clear.preference(key: MessageTextFramesKey.self,
-                                       value: [proxy.frame(in: .named(HomeShell.space))])
+                                       value: talk ? TextFrames(talk: [frame]) : TextFrames(chat: [frame]))
             }
         }
         #else
