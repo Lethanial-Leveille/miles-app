@@ -616,7 +616,35 @@ lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
   test sleeps stay. N9 (Today calls `ApprovalRouter.select` then `openApprovals`): `open(approvalID:)`
   would present the push sheet instead of Today's own navigation, a behavior change, so left as is.
 
-**Proof.** PROOF_PLACEHOLDER
+**Proof.** (Dec 1, after the review fixes; Xcode 26.4.1, simulator 47AA90F6, one derived data folder,
+result bundles deleted after reading.)
+- Debug (simulator) and Release (generic simulator, unsigned) builds succeed with no warnings beyond the
+  existing "Metadata extraction skipped" note from appintentsmetadataprocessor.
+- Release binary scanned with `strings`: 0 hits for `novaFixtures`, `novaPushRoutes`,
+  `novaFixturesGroupPause`, `BackendFixtures`, `FixtureUnlock`, `UITestHarness`, `open sesame`,
+  `button:`, Skill A, Run B, Lift L1, Lift day, Easy ride, and the short note's text.
+- Every check in `Tests/` compiled with `swiftc -swift-version 5 -default-isolation MainActor` and run,
+  16 of 16 passed: ApprovalDecode, ApprovalEngine, BarTravel, Greeting, HevyCard, LightBarState,
+  MemoryTopics, NightProgress, PushRoute, ScreenCache, TalkCaptions, TalkRules, UnlockTimeline, and
+  the three Tasks checks (TasksDayGuard, TasksEditing, TasksBackend) with the multi source command in
+  `docs/tasks-day-guard.md`. New: `PushRouteChecks.checkReviewCategory` (B1),
+  `TasksBackendChecks.checkPausedGroups` and the group resume in `checkResumeInState` (S2, S3), the
+  swap's 410 on the wire (S4), `HevyCardChecks` for the kinds list, the margin, the flag, the
+  pinned note and the blank lines.
+- New UI tests (`BackendScreensUITests`, 10, all passed alone first): the lock screen Approve on a
+  Hevy card, on a coach note and on an unreadable request opens it without a call; on a Mac request it
+  still approves; a `MILES_REVIEW` tap opens the card; Approve is reached at AX5 by swiping beside the
+  listing, which is under half the page; a group pause is one row with one Resume and the toast
+  "Resumed your workouts"; the pinned note with a why opens Approvals; the short note's OK in Chat;
+  the replaced swap card.
+- Full `NovaUITests` (92 tests, 2 screenshot tests skipped without a folder): run 1, 1 failure,
+  `BackendScreensUITests.testSwapCardIsAChoice` ("approval.status.18 never read 'Updated Routine A.':
+  missing"; the tap on "Lift L1 tempo" was synthesized after the button held still and nothing
+  happened, not even "Sending", so the tap was lost; it then passed 3 of 3 alone, cause not found,
+  not changed). Runs 2 and 3, back to back on the final build: 0 failures each (1379 s and 1353 s).
+- Screenshots retaken at normal and largest text; the ones the fixes changed are committed:
+  `approvals-hevy-edit` (largest: the listing capped, Approve on screen), `approvals-coach-note-and-swap`
+  (the notice's size) and the new `today-paused-group`.
 
 **Known limits.**
 - `schedule_note`, `schedule`, `category` and `intensity` are decoded nowhere and not shown (not in
