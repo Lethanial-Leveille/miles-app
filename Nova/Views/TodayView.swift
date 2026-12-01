@@ -404,16 +404,17 @@ struct TodayView: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionLabel("Paused")
                 Spacer(minLength: Theme.Space.gap)
-                Text("\(paused.count)")
+                Text("\(PausedGroup.itemCount(paused))")
                     .novaCaption()
                     .foregroundStyle(Theme.textMuted)
             }
             .padding(.top, Theme.Space.gap)
             .todayRow()
 
-            ForEach(paused) { task in
-                PausedLine(task: task, isResuming: task.pauseId.map { tasks.resuming.contains($0) } ?? false) {
-                    Task { await tasks.resume(task) }
+            // One row per pause: a group pause once, with its items named under it and one Resume
+            ForEach(PausedGroup.groups(paused)) { group in
+                PausedLine(group: group, isResuming: group.pauseId.map { tasks.resuming.contains($0) } ?? false) {
+                    Task { await tasks.resume(group) }
                 }
                 .todayRow(tight: true)
             }
@@ -983,8 +984,10 @@ private struct TaskLine: View {
 // A paused item: its title, "Paused until Fri Dec 4" (or "Paused" with no end), and Resume, a 44
 // point outline pill. While the Pi answers, Resume reads Resuming and cannot be tapped again. At
 // the largest text sizes the button goes under the words instead of beside them.
+// A group pause (or a track's) is one row: its name ("Workouts"), the items it holds, the day, and
+// one Resume for them all.
 private struct PausedLine: View {
-    let task: NovaTask
+    let group: PausedGroup
     let isResuming: Bool
     let onResume: () -> Void
 
@@ -996,11 +999,17 @@ private struct PausedLine: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Space.gap))
         layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text(task.displayTitle)
+                Text(group.title)
                     .novaText(Theme.TypeSize.body)
                     .foregroundStyle(Theme.textPrimary)
                     .multilineTextAlignment(.leading)
-                Text(task.pausedLine)
+                if let items = group.itemsLine {
+                    Text(items)
+                        .novaCaption()
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Text(group.pausedLine)
                     .novaCaption()
                     .foregroundStyle(Theme.textMuted)
                     .multilineTextAlignment(.leading)
@@ -1008,16 +1017,23 @@ private struct PausedLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
-            if task.pauseId != nil {
+            if group.pauseId != nil {
                 PillButton(isResuming ? "Resuming" : "Resume", kind: .secondary, fillsWidth: false, action: onResume)
                     .disabled(isResuming)
-                    .accessibilityLabel(isResuming ? "Resuming \(task.displayTitle)" : "Resume \(task.displayTitle)")
+                    .accessibilityLabel(isResuming ? "Resuming \(group.title)" : "Resume \(group.title)")
+                    .accessibilityHint(group.isGroup ? "Resumes all \(group.items.count)" : "")
             }
         }
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: Theme.Rows.task, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.paused.\(task.id)")
+        .accessibilityIdentifier(identifier)
+    }
+
+    // One item: today.paused.<task id>; a group: today.paused.pause.<pause id>
+    private var identifier: String {
+        if group.isGroup, let pause = group.pauseId { return "today.paused.pause.\(pause)" }
+        return "today.paused.\(group.items.first?.id ?? 0)"
     }
 }
 

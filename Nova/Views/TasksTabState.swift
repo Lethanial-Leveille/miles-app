@@ -129,16 +129,17 @@ final class TasksTabState: ObservableObject {
     // comes back through an approval: say so, and Today opens that card in Approvals. A refusal
     // (404, 409 not_paused, Hevy not answering) is said in words with the warning symbol; the list
     // is read again either way.
-    func resume(_ task: NovaTask) async {
-        guard let pauseID = task.pauseId, resuming.insert(pauseID).inserted else { return }
+    // A group pause is one Resume for all its items, and the toast names what really resumed.
+    func resume(_ group: PausedGroup) async {
+        guard let pauseID = group.pauseId, resuming.insert(pauseID).inserted else { return }
         defer { resuming.remove(pauseID) }
         dismissMessage()
         do {
             switch try await resumePause(pauseID) {
-            case .resumed(_, let changeID):
-                offerUndo(changeID, "Resumed \(task.displayTitle)")
+            case .resumed(let answer, let changeID):
+                offerUndo(changeID, group.resumedLine(answer: answer))
             case .throughApproval(let id):
-                errorMessage = Self.throughApprovalMessage(task.displayTitle)
+                errorMessage = Self.throughApprovalMessage(group.title)
                 messageIsNews = true
                 approvalToOpen = id
             }

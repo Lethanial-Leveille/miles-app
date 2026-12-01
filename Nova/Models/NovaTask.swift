@@ -40,6 +40,8 @@ struct NovaTask: Decodable, Identifiable, Hashable {
     // pause that Resume ends
     var pausedUntil: String? = nil
     var pauseId: Int? = nil
+    // "workout", "cardio", ... (migration 054). Read only to name a group pause ("Workouts").
+    var category: String? = nil
 
     var isDone: Bool { status == "done" }
     var isTrack: Bool { track != nil }
@@ -147,6 +149,72 @@ struct WeekCount: Decodable, Hashable {
 
 // POST /pauses/{id}/resume: the pause ended (task is null for a group pause), or the item comes
 // back through an approval (Skill A's saved Hevy record), which Nova opens in Approvals.
+// One running pause in Today's Paused section. The overview lists every task under a pause, one
+// row per task, so a group pause ("workouts") or a track pause sends several rows with the same
+// pause_id, and a task under two pauses (its own and its group's: the backend refuses only a
+// second pause on the same target) comes once under each. Grouped here by pause, so a group shows
+// once with one Resume, and every key is unique (review S2, S3).
+struct PausedGroup: Identifiable, Equatable {
+    // "pause-52", or "task-41" for a row with no pause id (which has no Resume)
+    let id: String
+    let pauseId: Int?
+    // Each task once, in the Pi's order
+    let items: [NovaTask]
+
+    var isGroup: Bool { items.count > 1 }
+
+    // What the row is called: the item's title; for several, the track's name, "Workouts" for the
+    // workouts group, else "3 items"
+    var title: String {
+        guard isGroup, let first = items.first else { return items.first?.displayTitle ?? "" }
+        if let track = first.track, items.allSatisfy({ $0.track?.id == track.id }) { return track.name }
+        if items.allSatisfy({ Self.workoutCategories.contains($0.category ?? "") }) { return "Workouts" }
+        return "\(items.count) items"
+    }
+
+    // The items, named under a group's title ("Run B, Lift day and Easy ride")
+    var itemsLine: String? {
+        guard isGroup else { return nil }
+        let names = items.map(\.displayTitle)
+        if names.count == 2 { return "\(names[0]) and \(names[1])" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
+    // Every row of one pause has the same day
+    var pausedLine: String { items.first?.pausedLine ?? "Paused" }
+
+    // The workouts group (backend pauses.GROUPS)
+    static let workoutCategories: Set<String> = ["workout", "cardio"]
+
+    // The toast after Resume, from the Pi's answer: a group pause answers with no task
+    // (a task or track pause answers with one). A group of one still resumed the whole group.
+    func resumedLine(answer: NovaTask?) -> String {
+        if title == "Workouts" { return "Resumed your workouts" }
+        if answer == nil, !isGroup, items.allSatisfy({ Self.workoutCategories.contains($0.category ?? "") }) {
+            return "Resumed your workouts"
+        }
+        return "Resumed \(title)"
+    }
+
+    static func groups(_ paused: [NovaTask]) -> [PausedGroup] {
+        var order: [String] = []
+        var byKey: [String: (pause: Int?, items: [NovaTask])] = [:]
+        for task in paused {
+            let key = task.pauseId.map { "pause-\($0)" } ?? "task-\(task.id)"
+            if byKey[key] == nil {
+                order.append(key)
+                byKey[key] = (task.pauseId, [])
+            }
+            // The same task twice under one pause is drawn once
+            if !(byKey[key]!.items.contains { $0.id == task.id }) { byKey[key]!.items.append(task) }
+        }
+        return order.map { PausedGroup(id: $0, pauseId: byKey[$0]!.pause, items: byKey[$0]!.items) }
+    }
+
+    // How many items are paused, each counted once
+    static func itemCount(_ paused: [NovaTask]) -> Int { Set(paused.map(\.id)).count }
+}
+
 enum PauseResume: Equatable {
     case resumed(task: NovaTask?, changeID: Int?)
     case throughApproval(Int)
@@ -156,6 +224,17 @@ struct PauseResumeResponse: Decodable {
     var task: NovaTask? = nil
     var changeId: Int? = nil
     var approvalId: Int? = nil
+
+    private enum CodingKeys: String, CodingKey { case task, changeId, approvalId }
+
+    // The task is read leniently (review N4): a resume that happened must not read as a failure
+    // because the Task shape changed. Only the toast's words use it.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        task = try? c.decodeIfPresent(NovaTask.self, forKey: .task)
+        changeId = try c.decodeIfPresent(Int.self, forKey: .changeId)
+        approvalId = try c.decodeIfPresent(Int.self, forKey: .approvalId)
+    }
 
     // An answer with neither shape is not something the app can act on
     var outcome: PauseResume? {
