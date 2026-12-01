@@ -188,5 +188,8 @@ struct HevyCardChecks {
         expect(L.earlierLine(card(15, status: "failed", result: "Hevy didn't save it.")) == "Hevy didn't save it.", "earlier")
         expect(L.earlierLine(card(15, status: "pending")) == "Waiting on you", "pending")
         expect(L.needsMacResult(status: "claimed"), "a card being applied is read again")
+        // The lock screen's list of Pi card kinds is the model's (review B1)
+        expect(PushIDs.piCardKinds == [Approval.hevyKind, Approval.coachNoteKind], "the same kinds")
+        expect(PushIDs.piCardKinds.allSatisfy { kind in card(1, kind: kind).isPiCard }, "each is a Pi card")
     }
 }

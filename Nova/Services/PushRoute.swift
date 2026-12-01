@@ -24,6 +24,13 @@ nonisolated enum PushIDs {
     static let remindAction = "WATCHDOG_REMIND"
     static let skipTonightAction = "WATCHDOG_SKIP"
 
+    // Hevy and coach cards (backend 1808c65): no lock screen buttons, a tap opens the card in
+    // Approvals, so a routine change is never approved without its whole before and after on screen
+    static let reviewCategory = "MILES_REVIEW"
+    // The kinds the Pi makes and applies itself. The same strings as Approval.hevyKind and
+    // Approval.coachNoteKind (checked in Tests/HevyCardChecks.swift).
+    static let piCardKinds: Set<String> = ["hevy_routine_edit", "coach_note"]
+
     static let defaultAction = "com.apple.UNNotificationDefaultActionIdentifier"
 }
 
@@ -117,7 +124,36 @@ nonisolated enum PushRouting {
         }
     }
 
+    // What a lock screen Approve on an old category push may do, from the request as the Pi has it
+    // (kind nil: the read failed). A Hevy card or coach note is never approved from the lock
+    // screen: it opens in Approvals with its whole card, and so does anything that could not be read.
+    enum LockScreenApprove: Equatable, Sendable {
+        case send
+        case open(note: String)
+    }
+
+    static let piCardNote = "Not approved yet. Open it in Nova to see the whole card before approving."
+    static let unreadNote = "Not approved yet. Nova could not read that request, so it is open for you to check."
+
+    static func lockScreenApprove(kind: String?) -> LockScreenApprove {
+        guard let kind else { return .open(note: unreadNote) }
+        if PushIDs.piCardKinds.contains(kind) { return .open(note: piCardNote) }
+        return .send
+    }
+
+    // The note after a lock screen Approve went through. Only a Mac request is sent from there, but
+    // the words never say the Mac did a card the Pi applies.
+    static func approvedLine(kind: String?) -> String {
+        if let kind, PushIDs.piCardKinds.contains(kind) { return "Approved. Open Nova for the Pi's answer." }
+        return "Approved. The Mac will do it now."
+    }
+
     static func route(_ input: PushInput) -> PushRoute {
+        // A Hevy or coach card: a tap opens it in Approvals; it has no buttons, so nothing else
+        // (a dismiss) ever decides it
+        if input.category == PushIDs.reviewCategory {
+            return input.actionID == PushIDs.defaultAction ? .openApproval(id: input.approvalID) : .none
+        }
         if input.actionID != PushIDs.defaultAction {
             // A lock screen button. Anything else (dismiss, a custom action) does nothing.
             if input.category == PushIDs.watchdogCategory, let id = input.watchdogID {

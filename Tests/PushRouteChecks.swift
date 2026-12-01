@@ -15,7 +15,39 @@ private func route(_ info: [AnyHashable: Any], category: String = "", action: St
 
 @main
 struct PushRouteChecks {
+    // Hevy and coach cards (review B1, backend 1808c65): MILES_REVIEW has no buttons and a tap opens
+    // the card; a lock screen Approve on an old category push is sent only for a Mac request the
+    // phone could read, never for a Pi card or an unread one
+    static func checkReviewCategory() {
+        precondition(PushIDs.reviewCategory == "MILES_REVIEW")
+        precondition(route(["kind": "approval", "approval_id": 15], category: PushIDs.reviewCategory)
+                     == .openApproval(id: 15))
+        // Even with no kind, and with an error level, a review push opens the card
+        precondition(route(["approval_id": 16, "level": "error"], category: PushIDs.reviewCategory)
+                     == .openApproval(id: 16))
+        // Any button id on it (none is registered) never decides
+        for action in [PushIDs.approveAction, PushIDs.skipAction, "com.apple.UNNotificationDismissActionIdentifier"] {
+            precondition(route(["kind": "approval", "approval_id": 15], category: PushIDs.reviewCategory, action: action)
+                         == .none, action)
+        }
+        // The old category's Approve still routes to a decision; the decision itself reads first
+        precondition(route(["kind": "approval", "approval_id": 15], category: PushIDs.approvalCategory,
+                           action: PushIDs.approveAction) == .decide(approvalID: 15, .approve))
+        precondition(PushRouting.lockScreenApprove(kind: "hevy_routine_edit") == .open(note: PushRouting.piCardNote))
+        precondition(PushRouting.lockScreenApprove(kind: "coach_note") == .open(note: PushRouting.piCardNote))
+        precondition(PushRouting.lockScreenApprove(kind: nil) == .open(note: PushRouting.unreadNote))
+        for kind in ["imessage", "evallo_edit", "session_status", "reschedule_offer"] {
+            precondition(PushRouting.lockScreenApprove(kind: kind) == .send, kind)
+        }
+        // The words never say the Mac did a card the Pi applies
+        precondition(PushRouting.approvedLine(kind: "imessage") == "Approved. The Mac will do it now.")
+        for kind in PushIDs.piCardKinds {
+            precondition(!PushRouting.approvedLine(kind: kind).contains("Mac"), kind)
+        }
+    }
+
     static func main() {
+        checkReviewCategory()
         // Plain taps
         precondition(route(["kind": "approval", "approval_id": 7], category: PushIDs.statusCategory, thread: "approval")
                      == .openApproval(id: 7))
