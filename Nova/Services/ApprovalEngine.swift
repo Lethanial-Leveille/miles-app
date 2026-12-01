@@ -8,12 +8,16 @@ struct ApprovalAPI {
     var fetchOne: (Int) async throws -> Approval
     var decide: (Int, Bool) async throws -> Void
     var choose: (Int, String) async throws -> Approval
+    // Approve or skip a Hevy card or coach note: the Pi applies it before answering and returns the
+    // request with its result sentence
+    var decideCard: (Int, Bool) async throws -> Approval
 
     static let live = ApprovalAPI(
         fetchAll: { try await APIService.fetchApprovals() },
         fetchOne: { try await APIService.fetchApproval(id: $0) },
         decide: { try await APIService.decideApproval(id: $0, approve: $1) },
-        choose: { try await APIService.chooseApproval(id: $0, choice: $1) })
+        choose: { try await APIService.chooseApproval(id: $0, choice: $1) },
+        decideCard: { try await APIService.decideCard(id: $0, approve: $1) })
 }
 
 // The app's one set of requests whose outcome is not settled. The engine and the lock screen path
@@ -164,6 +168,8 @@ final class ApprovalEngine: ObservableObject {
         do {
             var returned: Approval?
             switch decision {
+            case .approve where a.isPiCard: returned = try await api.decideCard(a.id, true)
+            case .skip where a.isPiCard: returned = try await api.decideCard(a.id, false)
             case .approve: try await api.decide(a.id, true)
             case .skip: try await api.decide(a.id, false)
             case .choose(let choice): returned = try await api.choose(a.id, choice)

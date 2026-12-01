@@ -82,6 +82,8 @@ enum ApprovalLogic {
     // The call went through. Settle to what the Pi returned (a choose route answers with the
     // request as it now stands), never to what he tapped.
     static func accepted(_ decision: ApprovalDecision, returned: Approval?) -> CardState {
+        // A Hevy card or coach note answers with what the Pi did, result sentence and all
+        if let returned, returned.isPiCard { return cardSettled(returned) }
         if case .choose(let choice) = decision, let returned {
             return settledState(decision, from: returned, choice: choice)
         }
@@ -105,7 +107,41 @@ enum ApprovalLogic {
             if case .refused(let message) = failure, !message.isEmpty { return .rejected(message) }
             return .rejected(stillWaitingLine)
         }
+        if read.isPiCard { return cardSettled(read) }
         return settledState(decision, from: read, choice: nil)
+    }
+
+    // A Hevy card or coach note as the Pi now has it. The Pi applies the card before it answers,
+    // so done and failed carry the sentence to show ("Updated Lift L1. Refresh routines in the
+    // Hevy app.", "Your routine changed in Hevy since this was proposed. Nothing was changed. I
+    // can propose it again.", or the per routine report); a failure keeps the Pi's own words,
+    // with the warning symbol, never "Failed:" in front of them.
+    static let cardAppliedLine = "Done. Refresh routines in the Hevy app."
+    static let cardApplyingLine = "Approved. The Pi is applying it in Hevy."
+    static let cardExpiredLine = "Nothing was changed. That card expired."
+    static let noteDoneLine = "Noted."
+
+    static func cardSettled(_ a: Approval) -> CardState {
+        let said = a.result.flatMap { line -> String? in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A note's OK is stored as "ok", which is not a sentence
+            return trimmed.isEmpty || trimmed.lowercased() == "ok" ? nil : trimmed
+        }
+        switch a.status {
+        case "done":
+            if a.isCoachNote { return .settled(Settled(kind: .approved, line: said ?? noteDoneLine)) }
+            return .settled(Settled(kind: .approved, line: said ?? cardAppliedLine))
+        case "failed":
+            return .settled(Settled(kind: .failed, line: said ?? "Hevy didn't take the change. Check the routine in the Hevy app."))
+        case "skipped":
+            return .settled(Settled(kind: .skipped, line: a.isCoachNote ? "Skipped." : "Skipped. Nothing was changed in Hevy."))
+        case "expired":
+            return .settled(Settled(kind: .expired, line: cardExpiredLine))
+        default:
+            // Approved or claimed: the Pi stopped between the tap and the apply, and its timer
+            // applies it next. Earlier reads it again for the result.
+            return .settled(Settled(kind: .approved, line: cardApplyingLine))
+        }
     }
 
     // After a read back with no failure to speak of: the same, in our own words
@@ -241,7 +277,8 @@ enum ApprovalLogic {
 
     // MARK: Reading a request
 
-    // Which requests the review screen holds: pending texts to a chat. Never an Evallo change.
+    // Which requests the review screen holds: pending texts to a chat. Never an Evallo change, a
+    // Hevy card or a coach note.
     static func isReviewable(_ a: Approval) -> Bool { a.isPending && a.isText }
 
     // Two or more waiting texts become one "Review drafts" card; a single one stays a normal card
@@ -288,6 +325,7 @@ enum ApprovalLogic {
 
     // The status line under it: the Mac's own result when it has one
     static func earlierLine(_ a: Approval) -> String {
+        if a.isPiCard, a.status != "pending", let settled = cardSettled(a).settled { return settled.line }
         if let result = a.result, !result.isEmpty { return result }
         switch a.status {
         case "done": return "Done"

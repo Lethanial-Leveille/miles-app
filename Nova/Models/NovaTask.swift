@@ -28,9 +28,39 @@ struct NovaTask: Decodable, Identifiable, Hashable {
     // What a track row asks for today, sent back with complete so a stale row is refused
     var assignment: String? = nil
     var link: TaskLink? = nil
+    // Migrations 054 and 055 (pauses, schedules, placement). Each is absent on an older backend
+    // and then nil, so its line is simply not drawn.
+    // {"done": k, "of": n} for a per week item
+    var weekCount: WeekCount? = nil
+    // yyyy-MM-dd of the missed day a weekly item is carried from
+    var carriedFrom: String? = nil
+    // "Couldn't find a time today." Not a failure: the item stays on the list.
+    var placementNote: String? = nil
+    // Set only on a row of the overview's paused list: the day it is back (nil: no end) and the
+    // pause that Resume ends
+    var pausedUntil: String? = nil
+    var pauseId: Int? = nil
 
     var isDone: Bool { status == "done" }
     var isTrack: Bool { track != nil }
+    // The daily steps row (a metric track). It checks itself from the Oura ring: no circle, and
+    // never completed or reopened by hand.
+    var isMetric: Bool { track?.kind == "metric" }
+    // What the row says under its title for the backend's new fields, in order. Empty on an older
+    // backend.
+    var weekCountLine: String? {
+        guard let weekCount, weekCount.of > 0 else { return nil }
+        return "\(weekCount.done) of \(weekCount.of) this week"
+    }
+    var carriedFromLine: String? {
+        guard let carriedFrom, let name = TaskDate.weekday(carriedFrom) else { return nil }
+        return "From \(name)"
+    }
+    // "Paused until Fri Dec 4", or "Paused" when it has no end
+    var pausedLine: String {
+        guard let pausedUntil, !pausedUntil.isEmpty else { return "Paused" }
+        return "Paused until \(TaskDate.display(pausedUntil))"
+    }
     var isRecurring: Bool { daily }
     // What the row shows: the short title when there is one
     var displayTitle: String {
@@ -53,6 +83,9 @@ struct TasksOverview: Decodable {
     let today: String
     let days: [TaskDayGroup]
     let backlog: [NovaTask]
+    // Migration 054: every task under a running pause. Nil from an older backend, which hides
+    // the Paused section.
+    var paused: [NovaTask]? = nil
 
     func action(for task: NovaTask) -> TaskRowAction {
         TaskRowAction(taskID: task.id, day: today, kind: task.isDone ? .reopen : .complete,
@@ -104,6 +137,32 @@ struct TaskPatchResponse: Decodable {
     let task: NovaTask?
     let changeId: Int?
     let calendar: String?
+}
+
+// A per week item's count this week. n is after paused days.
+struct WeekCount: Decodable, Hashable {
+    let done: Int
+    let of: Int
+}
+
+// POST /pauses/{id}/resume: the pause ended (task is null for a group pause), or the item comes
+// back through an approval (Skill A's saved Hevy record), which Nova opens in Approvals.
+enum PauseResume: Equatable {
+    case resumed(task: NovaTask?, changeID: Int?)
+    case throughApproval(Int)
+}
+
+struct PauseResumeResponse: Decodable {
+    var task: NovaTask? = nil
+    var changeId: Int? = nil
+    var approvalId: Int? = nil
+
+    // An answer with neither shape is not something the app can act on
+    var outcome: PauseResume? {
+        if let approvalId { return .throughApproval(approvalId) }
+        if task != nil || changeId != nil { return .resumed(task: task, changeID: changeId) }
+        return nil
+    }
 }
 
 // DELETE /tasks/{id}
@@ -177,8 +236,9 @@ enum TaskRepeat: Equatable {
     ]
 }
 
-// A row's or a reply's link: {"url", "kind", "label"}. kind is "youtube", "apple_podcasts"
-// or "app" (ibooks://, kindle://, libby://).
+// A row's or a reply's link: {"url", "kind", "label"}. kind is "youtube", "apple_podcasts",
+// "youversion" (a bible.com chapter, which the YouVersion app opens when installed and Safari
+// otherwise) or "app" (ibooks://, kindle://, libby://). Any other kind is a web link.
 struct TaskLink: Decodable, Hashable {
     let url: String
     let kind: String
@@ -242,11 +302,26 @@ enum TaskDate {
         return formatter
     }()
 
+    private static let weekdayName: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEEE"
+        return formatter
+    }()
+
     // "2026-11-30" becomes "Mon Nov 30" in any device time zone. Anything unparseable is
     // returned as it came.
     static func display(_ day: String) -> String {
         guard let date = parser.date(from: day) else { return day }
         return shower.string(from: date)
+    }
+
+    // "2026-11-29" becomes "Sunday" in any device time zone; nil when it cannot be read
+    static func weekday(_ day: String) -> String? {
+        guard let date = parser.date(from: day) else { return nil }
+        return weekdayName.string(from: date)
     }
 
     // The yyyy-MM-dd for the calendar day a date picker shows. The picker works in the

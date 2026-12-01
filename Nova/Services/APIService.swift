@@ -16,6 +16,8 @@ enum APIError: LocalizedError {
     case assignmentChanged
     // The undo route refused (409 or 410) and said why
     case undoRefused(String)
+    // Complete or reopen on the daily steps row (409 metric): it checks itself from the ring
+    case metricTask(String)
 
     var errorDescription: String? {
         switch self {
@@ -30,6 +32,7 @@ enum APIError: LocalizedError {
         case .notOpen(let reason):      return reason
         case .assignmentChanged:        return "This changed since the list loaded"
         case .undoRefused(let reason):  return reason
+        case .metricTask(let reason):   return reason
         }
     }
 }
@@ -148,6 +151,16 @@ enum APIService {
         try await performNoContent(request)
     }
 
+    // A Hevy card (hevy_routine_edit) or a coach note (coach_note): the Pi applies the card
+    // before it answers, so the answer is the request as it now stands, with the result sentence
+    // to show. The one place this request is made: a later field on it (for example the revision
+    // of the card that was on screen) is added here.
+    static func decideCard(id: Int, approve: Bool) async throws -> Approval {
+        var request = try await authenticatedRequest(path: "/approvals/\(id)/\(approve ? "approve" : "skip")")
+        request.httpMethod = "POST"
+        return try await perform(request)
+    }
+
     // A follow up question has no approve: the answer is one of the request's own options
     // ("Completed", "Canceled", "Yes", "No"). Full login only; the Pi refuses a second answer.
     // Returns the request as the Pi now has it: a Yes that lost to a Skip, or whose task could
@@ -252,6 +265,18 @@ enum APIService {
     static func undoChange(id: Int) async throws -> TaskUndoResponse {
         try await write(path: "/tasks/changes/\(id)/undo", method: "POST", body: nil,
                         scope: "undo:\(id)", rules: .undo)
+    }
+
+    // Ends a pause today. The body is empty, with an Idempotency-Key, so a retry after a lost
+    // answer replays the Pi's answer instead of acting twice. A 404 or a 409 not_paused is a
+    // refusal in words; nothing was changed.
+    static func resumePause(id: Int) async throws -> PauseResume {
+        let response: PauseResumeResponse = try await write(path: "/pauses/\(id)/resume", method: "POST",
+                                                            body: nil, scope: "pause:\(id)", rules: .pause)
+        guard let outcome = response.outcome else {
+            throw APIError.decodingError("The resume answer had neither a task nor an approval")
+        }
+        return outcome
     }
 
     // MARK: Idempotency-Key
@@ -589,10 +614,19 @@ enum APIService {
     // open, and the screen turns read only on it. Every other status means what it does
     // everywhere else.
     private enum StatusRules {
-        case standard, session, taskDayGuard, undo
+        case standard, session, taskDayGuard, undo, pause
     }
 
+    static let pauseGoneMessage = "Nothing was changed. That pause is not on the Pi any more."
+    static let notPausedMessage = "Nothing was changed. It isn't paused any more."
+
     private static func check(_ response: URLResponse, data: Data, rules: StatusRules) throws {
+        if rules == .pause, let http = response as? HTTPURLResponse, [404, 409].contains(http.statusCode) {
+            if http.statusCode == 404 { throw APIError.rejected(pauseGoneMessage) }
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let detail = (object?["detail"] as? String) ?? ""
+            throw APIError.rejected(detail.isEmpty ? notPausedMessage : detail)
+        }
         if rules == .undo, let http = response as? HTTPURLResponse, [409, 410].contains(http.statusCode) {
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let detail = (object?["detail"] as? String) ?? ""
@@ -609,6 +643,10 @@ enum APIService {
             }
             if object?["code"] as? String == "assignment_changed" {
                 throw APIError.assignmentChanged
+            }
+            if rules == .taskDayGuard, object?["code"] as? String == "metric" {
+                let detail = (object?["detail"] as? String) ?? ""
+                throw APIError.metricTask(detail.isEmpty ? "This one checks itself from your Oura ring." : detail)
             }
         }
         try checkStatus(response, data: data)
