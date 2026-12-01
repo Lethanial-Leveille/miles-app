@@ -5,7 +5,8 @@ import SwiftUI
 // listing is the one monospaced text in the app, because it is a diff. Removed and added lines
 // are told apart by their symbol and their weight (added semibold in primary text, removed
 // regular in secondary with a strike), never by red or green; unchanged lines are muted. Every
-// line is kept, and the listing scrolls inside the card past Theme.Decision.diffMaxHeight.
+// line is kept, and the listing scrolls inside the card past Theme.Decision.diffMaxHeight (scaled),
+// or past Theme.Decision.diffViewportShare of the page when that is less.
 struct HevyCardWords: View {
     let card: CardDetail
     let id: Int
@@ -25,8 +26,10 @@ struct HevyCardWords: View {
                     .accessibilityIdentifier("approval.why.\(id)")
             }
             ForEach(Array(card.notices.enumerated()), id: \.offset) { _, notice in
+                // The same size as the why line: a notice (the routine changed since) is context,
+                // not fine print
                 Text(notice)
-                    .novaCaption()
+                    .novaText(Theme.TypeSize.card, lineHeight: Theme.LineHeight.card)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.leading)
             }
@@ -43,8 +46,23 @@ private struct DiffListing: View {
     let lines: [CardDetail.Line]
     let id: Int
 
-    @ScaledMetric(relativeTo: .body) private var maxHeight = Theme.Decision.diffMaxHeight
+    @ScaledMetric(relativeTo: .body) private var scaledHeight = Theme.Decision.diffMaxHeight
     @ScaledMetric(relativeTo: .caption) private var size = Theme.Decision.diffSize
+    // The height of the page's own scroll view (Approvals), measured. Nested scrolls do not chain,
+    // so the listing never takes more than a fraction of it: the rest of the page, with Approve
+    // and Skip, can always be swiped to at the largest text (review S1).
+    @State private var viewport: CGFloat = 0
+
+    private var maxHeight: CGFloat {
+        Self.cap(scaled: scaledHeight, viewport: viewport)
+    }
+
+    // The scaled cap (320 points at the default size), but never more than the share of the page
+    // in Theme.Decision.diffViewportShare; before the page is measured, the unscaled 320
+    static func cap(scaled: CGFloat, viewport: CGFloat) -> CGFloat {
+        guard viewport > 0 else { return min(scaled, Theme.Decision.diffMaxHeight) }
+        return min(scaled, viewport * Theme.Decision.diffViewportShare)
+    }
 
     var body: some View {
         ScrollView(.vertical) {
@@ -60,6 +78,11 @@ private struct DiffListing: View {
         // As tall as the listing, up to the cap; then it scrolls inside the card
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? 0
+        } action: { height in
+            viewport = height
+        }
         .background(Theme.selected.opacity(0.6),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
         .accessibilityElement(children: .contain)
