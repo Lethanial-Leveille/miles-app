@@ -61,6 +61,28 @@ enum ApprovalLogic {
         // No answer, a dropped connection, a timeout (408), too many requests (429), a reply the
         // app could not read
         case unknown
+        // A Hevy card's approve or skip answered 410: the Pi wrote nothing. Either the card's time
+        // ran out, or a newer card replaced it (a second edit in the same turn expires the shown
+        // card early, backend 40891d8).
+        case gone
+    }
+
+    static let cardReplacedLine = "This card was replaced by a newer one."
+
+    // A 410 on a Hevy card, from the card as the Pi now has it (or as it was shown, when the read
+    // back failed): before its own expiry it can only have been replaced, so it says so and the
+    // list is read again for the new card; after it, it expired. Either way nothing was written,
+    // and it is said with the warning symbol.
+    static func goneState(_ a: Approval, now: Date) -> CardState {
+        if let expires = a.expiresDate, expires <= now {
+            return .settled(Settled(kind: .expired, line: cardExpiredLine))
+        }
+        return .settled(Settled(kind: .expired, line: cardReplacedLine))
+    }
+
+    // Whether a settled card should make the waiting list be read again (a replacement is waiting)
+    static func isReplaced(_ state: CardState) -> Bool {
+        state.settled?.line == cardReplacedLine
     }
 
     // Which status codes are the Pi refusing, and which are "no real answer". 408 and 429 say
@@ -101,7 +123,11 @@ enum ApprovalLogic {
     // wins: a request it no longer has pending settles to its status, whatever the call said. One
     // it still has pending did not land: refused calls roll back with the Pi's words, unknown
     // ones with ours. No read at all is "not sure".
-    static func afterFailure(_ decision: ApprovalDecision, _ failure: Failure, read: Approval?) -> CardState {
+    // A 410 on a Hevy card is the one answer believed without a read: the Pi wrote nothing, so the
+    // card says replaced or expired (from the read, else from the card as shown).
+    static func afterFailure(_ decision: ApprovalDecision, _ failure: Failure, read: Approval?,
+                             shown: Approval? = nil, now: Date = Date()) -> CardState {
+        if failure == .gone, let card = read ?? shown { return goneState(card, now: now) }
         guard let read else { return .unsure }
         if read.status == "pending" {
             if case .refused(let message) = failure, !message.isEmpty { return .rejected(message) }

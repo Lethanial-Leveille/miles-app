@@ -81,10 +81,18 @@ final class BackendScreensUITests: XCTestCase {
             .allElementsBoundByIndex.first { $0.isHittable }
     }
 
+    // Taps the button once it has held still for 0.6 s: a tap during the screen's push or the
+    // card's fade in was synthesized and then lost (seen once on OK, once on Open Approvals)
     private func tapShown(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let end = Date().addingTimeInterval(8)
+        let end = Date().addingTimeInterval(10)
+        var last: CGRect?
+        var stillSince = Date()
         while Date() < end {
-            if let button = shown(label) { button.tap(); return }
+            if let button = shown(label) {
+                let frame = button.frame
+                if frame != last { last = frame; stillSince = Date() }
+                if Date().timeIntervalSince(stillSince) >= 0.6 { button.tap(); return }
+            }
             Thread.sleep(forTimeInterval: 0.1)
         }
         XCTFail("no \(label) button to tap", file: file, line: line)
@@ -273,6 +281,17 @@ final class BackendScreensUITests: XCTestCase {
         tapShown("Approve")
         waitForLabel("approval.status.15", containing: "Your routine changed in Hevy since this was proposed.")
         XCTAssertFalse(element("approval.status.15").label.hasPrefix("Failed"), "the Pi's words are shown as they are")
+    }
+
+    // A second edit in the same turn replaced card 15 with card 20 (the Pi answers 410 and writes
+    // nothing): the old card says so in words, and the new card shows after the list is read again
+    func testAReplacedCardSaysSoAndTheNewCardShows() {
+        launch(screen: "approvals", extra: ["-novaFixturesHevy", "15", "-novaHevyOutcome", "replaced"])
+        XCTAssertTrue(element("approval.card.15").waitForExistence(timeout: 10))
+        tapShown("Approve")
+        waitForLabel("approval.status.15", containing: "This card was replaced by a newer one.")
+        XCTAssertTrue(element("approval.card.20").waitForExistence(timeout: 8), "the newer card never showed")
+        XCTAssertEqual(probeValue("cardcalls"), "approve:15", "sent once, never resent")
     }
 
     func testSkipAHevyCard() {

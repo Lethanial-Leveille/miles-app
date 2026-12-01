@@ -18,6 +18,9 @@ enum APIError: LocalizedError {
     case undoRefused(String)
     // Complete or reopen on the daily steps row (409 metric): it checks itself from the ring
     case metricTask(String)
+    // A Hevy card's approve or skip answered 410: nothing was written. The card expired, or (since
+    // the review fixes, backend 40891d8) a newer card in the same turn replaced it.
+    case cardGone(String)
 
     var errorDescription: String? {
         switch self {
@@ -33,6 +36,7 @@ enum APIError: LocalizedError {
         case .assignmentChanged:        return "This changed since the list loaded"
         case .undoRefused(let reason):  return reason
         case .metricTask(let reason):   return reason
+        case .cardGone(let reason):     return reason
         }
     }
 }
@@ -158,7 +162,7 @@ enum APIService {
     static func decideCard(id: Int, approve: Bool) async throws -> Approval {
         var request = try await authenticatedRequest(path: "/approvals/\(id)/\(approve ? "approve" : "skip")")
         request.httpMethod = "POST"
-        return try await perform(request)
+        return try await perform(request, rules: .card)
     }
 
     // A follow up question has no approve: the answer is one of the request's own options
@@ -614,13 +618,17 @@ enum APIService {
     // open, and the screen turns read only on it. Every other status means what it does
     // everywhere else.
     private enum StatusRules {
-        case standard, session, taskDayGuard, undo, pause
+        case standard, session, taskDayGuard, undo, pause, card
     }
 
     static let pauseGoneMessage = "Nothing was changed. That pause is not on the Pi any more."
     static let notPausedMessage = "Nothing was changed. It isn't paused any more."
 
     private static func check(_ response: URLResponse, data: Data, rules: StatusRules) throws {
+        if rules == .card, let http = response as? HTTPURLResponse, http.statusCode == 410 {
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw APIError.cardGone((object?["detail"] as? String) ?? "")
+        }
         if rules == .pause, let http = response as? HTTPURLResponse, [404, 409].contains(http.statusCode) {
             if http.statusCode == 404 { throw APIError.rejected(pauseGoneMessage) }
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

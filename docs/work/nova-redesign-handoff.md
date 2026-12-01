@@ -511,3 +511,80 @@ hardware keyboard hides the soft one), the repeat sheet and the add sheet's days
   badge cannot be tapped then; its link stays.
 - An edit left open (no Return, no cross) stays open while you scroll, as on main.
 - Not run: the real Pi, the phone. Swipes were driven by XCUITest only.
+
+## Backend screens: pause, schedules and the coach (Nov 30), built, awaiting review
+
+Owner decision Nov 30: the app side of the backend phase `feature/pause-schedules-coach` goes into the
+redesign. Branch `design/nova-d-backend` (worktree `nova-design-d-backend`), from `design/nova-d` at
+274c96d. Brief: `docs/work/nova-redesign-backend-screens.md`. `docs/TASKS_CONTRACT.md` is copied whole
+from the backend at ad5e7fe (the file last changed there at 0fee541); the backend is still being fixed
+after its review, so copy it again if it changes.
+
+**Built.**
+- Today, at the end: a Paused section from the overview's `paused` list (title, "Paused until Fri Dec 4"
+  or "Paused", a 44 point Resume). Resume is `POST /pauses/{id}/resume` with an empty body and an
+  Idempotency-Key (`APIService.resumePause`, the one place). Ended: the list is read again and Undo is
+  offered ("Resumed Run B"). Through an approval: Today says "Skill A comes back through a Hevy card.
+  It's in Approvals." as news and opens Approvals on that card (`ApprovalRouter.select`, so the engine
+  refreshes it there). 404, 409 `not_paused` and 503 `hevy_unavailable`: the words with the warning
+  symbol, then the list is read again. Hidden when the list is empty or missing (older backend).
+- Task rows: "1 of 3 this week" and "From Sunday" in the badge line; `placement_note` under the title in
+  muted text, no symbol; `has_block` unchanged.
+- The steps row (track kind `metric`): no circle. A walking figure (a plain check once done) in the 44
+  point area; a tap says "This one checks itself from your Oura ring." with no request; no swipe to
+  finish. A 409 `metric` from the Pi (`APIError.metricTask`) shows the same sentence and is not retried.
+- Hevy cards (`hevy_routine_edit`) and coach notes (`coach_note`) in Approvals: label "Hevy" or
+  "Coach", the summary, "Why: ...", the notices, then the whole before and after (`CardDetail` reads
+  `detail`; `HevyCardWords` draws it), monospaced, scrolling inside the card past 320 points (scaled),
+  lines wrapping, never cut. Removed lines: "−", regular, secondary text, struck through; added: "+",
+  semibold, primary text; unchanged: muted. VoiceOver reads "Removed: ..." and "Added: ...". Approve and
+  Skip go through `ApprovalEngine`; approve and skip of a Pi card use `APIService.decideCard` (the one
+  place), which reads the row back from the answer, and the card settles to the Pi's own sentence. A
+  swap card shows its options as buttons (the choice is the approval) and Skip. A note has OK only.
+- The reminder review never takes a card (`isReviewable` is texts only); a card can be pinned.
+- YouVersion links: already `https` buttons opened with `UIApplication.open` (Safari when the app is
+  not there); now with the book glyph.
+- Old backend: every new field is optional, so a missing one hides its line, never a decode failure.
+
+**Decisions I made (the brief was silent; each the safer reading).**
+- Pinned "Needs your tap" card: a routine change shows its summary and "Open Approvals", never Approve,
+  so a Hevy edit is never approved without its whole before and after on screen (the pinned band is
+  168 points). A coach note pinned has its OK in place.
+- The Pi's sentence is shown as it is: done with a tick, failed with the warning symbol, never
+  "Failed:" in front. A note's stored "ok" reads "Noted."; a skip reads "Skipped. Nothing was changed in
+  Hevy."; expired reads "Nothing was changed. That card expired."; a card approved but not yet applied
+  (status approved or claimed after a lost answer) reads "Approved. The Pi is applying it in Hevy." and
+  Earlier reads it again for the result.
+- A replaced card (backend 40891d8, a second edit in the same turn supersedes the shown card, and its
+  Approve or Skip answers 410 with nothing written): `decideCard` turns that 410 into its own error,
+  and the card says "This card was replaced by a newer one." with the warning symbol, then Approvals
+  reads the list again so the new card shows. The 410 carries the same words as a real expiry ("That
+  card expired."), so the app tells them apart by the card's own `expires_at`: before it, the card can
+  only have been replaced; after it, it says "Nothing was changed. That card expired." This is kept to
+  the Pi cards (the only kind that can be replaced, and the only kind sent through `decideCard`): a Mac
+  request's 410 is still its expiry, read back as before. The contract file did not change in 40891d8.
+- "Expires" on a card due another day names the day ("Expires Dec 7 at 9:14 PM"), and a card with no
+  expiry (the deload return, year 9999) shows none. Mac requests due today read as before.
+- The Paused section shows under every day of the strip, like the backlog. "Paused until <day>" uses
+  `paused_until`, which the contract calls the day it is back (the brief's wording kept).
+- Resume through an approval opens Approvals at once; the message stays on Today for the return.
+- 404 on resume reads "Nothing was changed. That pause is not on the Pi any more."; a 409 with no detail
+  reads "Nothing was changed. It isn't paused any more."
+- The steps sentence is news (no warning symbol), from a tap or from the Pi's 409.
+- The pinned task message now carries the accessibility value "Warning" when it is a failure (the
+  symbol itself is hidden from VoiceOver); the UI tests read it.
+- Fixtures are a new file (`Nova/Debug/FixturesBackend.swift`) hooked into `Fixtures.swift`, so the
+  existing fixtures, counts and tests are unchanged unless `-novaFixturesBackend` or `-novaFixturesHevy`
+  is passed.
+
+**Proof.** PROOF_PLACEHOLDER
+
+**Known limits.**
+- `schedule_note`, `schedule`, `category` and `intensity` are decoded nowhere and not shown (not in
+  the brief); `upcoming_daily` is still not shown (as before).
+- At the largest text sizes the monospaced listing wraps heavily (a set line takes two or three lines);
+  nothing is cut and it scrolls, but it is long.
+- A Hevy apply that takes longer than the request's 60 seconds is read back like any lost answer.
+- The steps row keeps its repeat badge (a metric track's days can be changed like any track's).
+- Not run: the real Pi (the backend is still under review fixes), the phone, the YouVersion app's
+  universal link (the simulator has no app; Safari opening was checked).

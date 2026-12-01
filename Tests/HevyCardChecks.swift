@@ -146,6 +146,30 @@ struct HevyCardChecks {
         expect(choose == .rejected("Choose one."), "still pending rolls back with the Pi's words")
         expect(L.afterFailure(.approve, .unknown, read: nil) == .unsure, "no read is not sure")
 
+        // 410 on a Hevy card (backend 40891d8): a newer card in the same turn replaced it. Before its
+        // own expiry it can only have been replaced; after it, it expired. Nothing was written either
+        // way, so it is said with the warning symbol, and the replaced case asks for the list again.
+        let now = Date(timeIntervalSince1970: 1_796_000_000)   // Nov 30 2026
+        let early = card(15, status: "expired")   // expires 2026-12-07, after now
+        let replaced = L.afterFailure(.approve, .gone, read: early, shown: card(15), now: now)
+        expect(replaced == .settled(.init(kind: .expired, line: L.cardReplacedLine)), "\(replaced)")
+        expect(L.cardReplacedLine == "This card was replaced by a newer one.", "the words")
+        expect(L.isWarning(replaced.settled!.kind) && L.isReplaced(replaced), "warning, and a refresh")
+        let skipped = L.afterFailure(.skip, .gone, read: early, now: now)
+        expect(L.isReplaced(skipped), "a Skip on the old card says the same")
+        // The read back failed: the card as shown decides
+        expect(L.isReplaced(L.afterFailure(.approve, .gone, read: nil, shown: card(15), now: now)), "no read")
+        // Past its own time it simply expired
+        let late = Date(timeIntervalSince1970: 1_900_000_000)
+        let expiredState = L.afterFailure(.approve, .gone, read: early, now: late)
+        expect(expiredState == .settled(.init(kind: .expired, line: L.cardExpiredLine)) && !L.isReplaced(expiredState),
+               "expired, not replaced")
+        // A 410 never settles a Mac request this way: only Pi cards are sent through the card route
+        expect(!L.isReplaced(L.afterFailure(.approve, .refused("That request expired, so nothing was done."),
+                                            read: decode("""
+            {"id":12,"kind":"imessage","summary":"s","status":"expired","expires_at":"2026-12-07T21:00:00+00:00"}
+            """))), "a Mac request's expiry reads as before")
+
         // A Mac request is unchanged by any of this
         let mac = decode("""
         {"id":10,"kind":"evallo_edit","summary":"Move a session","status":"done","expires_at":"x","result":"Done in Evallo"}

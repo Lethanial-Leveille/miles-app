@@ -181,9 +181,11 @@ final class ApprovalEngine: ObservableObject {
             let failure = Self.failure(of: error)
             set(a.id, .checking(decision))
             let read = try? await api.fetchOne(a.id)
-            outcome = ApprovalLogic.afterFailure(decision, failure, read: read)
+            outcome = ApprovalLogic.afterFailure(decision, failure, read: read, shown: a)
         }
         finish(a.id, decision, outcome, request: a, celebrate: celebrate)
+        // A card replaced by a newer one: read the list again so the new card shows
+        if ApprovalLogic.isReplaced(outcome) { await refresh() }
     }
 
     // Send all: exactly the drafts shown and still waiting at the moment of the tap, one at a time
@@ -285,6 +287,7 @@ final class ApprovalEngine: ObservableObject {
     static func failure(of error: Error) -> ApprovalLogic.Failure {
         switch error as? APIError {
         case .rejected(let message): return .refused(message)
+        case .cardGone: return .gone
         case .notFound: return .refused("That request is not on the Pi any more.")
         case .unauthorized: return .refused(error.localizedDescription)
         case .serverError(let code):

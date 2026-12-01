@@ -155,7 +155,34 @@ struct TasksBackendChecks {
         await checkResumeInState()
         try await checkSteps()
         checkLinks()
+        try await checkCardDecisionOnTheWire()
         print("Tasks backend checks passed")
+    }
+
+    // A Hevy card's approve answers the row with its sentence; a 410 (expired, or replaced by a
+    // newer card in the same turn) is its own error, so the engine never treats it as a refusal
+    // to roll back from. Both through APIService.decideCard, the one place.
+    static func checkCardDecisionOnTheWire() async throws {
+        let row = #"{"id":15,"kind":"hevy_routine_edit","summary":"Add a set","status":"done","expires_at":"2026-12-01T00:00:00+00:00","result":"Updated Routine A. Refresh routines in the Hevy app.","payload":{"routines":["Routine A"]},"detail":"Add a set"}"#
+        Script.shared.set("POST", "/approvals/15/approve", [.json(200, row)])
+        let done = try await APIService.decideCard(id: 15, approve: true)
+        expect(done.status == "done" && done.result == "Updated Routine A. Refresh routines in the Hevy app.", "row")
+        Script.shared.set("POST", "/approvals/16/skip", [.json(410, #"{"detail":"Nothing was changed. That card expired."}"#)])
+        do {
+            _ = try await APIService.decideCard(id: 16, approve: false)
+            preconditionFailure("Expected 410")
+        } catch APIError.cardGone(let words) {
+            expect(words == "Nothing was changed. That card expired.", words)
+        }
+        Script.shared.set("POST", "/approvals/17/approve", [.json(409, #"{"detail":"Nothing was changed. That card was already used."}"#)])
+        do {
+            _ = try await APIService.decideCard(id: 17, approve: true)
+            preconditionFailure("Expected 409")
+        } catch APIError.rejected(let words) {
+            expect(words == "Nothing was changed. That card was already used.", "409 stays a refusal")
+        }
+        let seen = Script.shared.take()
+        expect(seen.map(\.path) == ["/approvals/15/approve", "/approvals/16/skip", "/approvals/17/approve"], "paths")
     }
 
     // An older backend decodes with every feature hidden; the new one decodes every field

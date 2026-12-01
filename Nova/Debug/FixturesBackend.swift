@@ -15,8 +15,9 @@ import Foundation
 //                        requests: 15 an edit he asked for, 16 a coach raise with its why,
 //                        17 a coach note (OK only), 18 a variation swap with options. 19 (Skill
 //                        A's restore) joins after Skill A's Resume.
-// -novaHevyOutcome ok|changed   how an approve of a Hevy card ends: applied, or "Your routine
-//                        changed in Hevy since this was proposed" (failed)
+// -novaHevyOutcome ok|changed|replaced   how an approve of a Hevy card ends: applied, "Your
+//                        routine changed in Hevy since this was proposed" (failed), or for card 15
+//                        a 410 because card 20 replaced it (the backend's supersede, 40891d8)
 nonisolated enum BackendFixtures {
     private static let lock = NSLock()
     private static var args: [String] { ProcessInfo.processInfo.arguments }
@@ -161,13 +162,14 @@ nonisolated enum BackendFixtures {
     nonisolated(unsafe) private static var cardResult: [Int: String] = [:]
     nonisolated(unsafe) private static var cardChoice: [Int: String] = [:]
     nonisolated(unsafe) private static var cardLog: [String] = []
+    nonisolated(unsafe) private static var replacedBy20 = false
 
     static var hevyIDs: Set<Int>? {
         guard let spec = UserDefaults.standard.string(forKey: "novaFixturesHevy") else { return nil }
         return Set(spec.split(separator: ",").compactMap { Int($0) })
     }
 
-    static func handles(_ id: Int) -> Bool { (15...19).contains(id) }
+    static func handles(_ id: Int) -> Bool { (15...20).contains(id) }
 
     private static let made = Date()
 
@@ -227,8 +229,10 @@ nonisolated enum BackendFixtures {
         var detailHead: [String] = []
         var body = ""
         switch id {
-        case 15:
-            summary = "Add a fourth set of Lift L1 and change two notes"
+        case 15, 20:
+            // 20 is 15 revised by a second edit in the same turn
+            summary = id == 15 ? "Add a fourth set of Lift L1 and change two notes"
+                               : "Add a fourth and fifth set of Lift L1 and change two notes"
             payload["routines"] = ["Routine A", "Routine B"]
             body = editDiff
             object["expires_at"] = iso(made.addingTimeInterval(2 * 3600))
@@ -276,6 +280,7 @@ nonisolated enum BackendFixtures {
         }
         lock.lock(); defer { lock.unlock() }
         if skillAAsked { ids.insert(19) }
+        if replacedBy20 { ids.insert(20) }
         return ids.sorted().filter { (cardStatus[$0] ?? "pending") == "pending" }.map(card)
     }
 
@@ -290,8 +295,18 @@ nonisolated enum BackendFixtures {
         if method == "GET", action == nil { return (200, card(id)) }
         guard method == "POST", let action, ["approve", "skip", "choose"].contains(action) else { return nil }
         cardLog.append("\(action) \(id)")
+        if (cardStatus[id] ?? "pending") == "expired" {
+            return (410, ["detail": "Nothing was changed. That card expired."])
+        }
         if (cardStatus[id] ?? "pending") != "pending" {
             return (409, ["detail": "Nothing was changed. That card was already used."])
+        }
+        // -novaHevyOutcome replaced: a second edit in the same turn replaced card 15 with card 20
+        // just before the tap, as the Pi's supersede does (the old card expires, 410, nothing written)
+        if id == 15, UserDefaults.standard.string(forKey: "novaHevyOutcome") == "replaced", action != "choose" {
+            cardStatus[15] = "expired"
+            replacedBy20 = true
+            return (410, ["detail": "Nothing was changed. That card expired."])
         }
         let isNote = id == 17
         switch action {
