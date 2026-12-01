@@ -118,6 +118,16 @@ final class BackendScreensUITests: XCTestCase {
             tries += 1
             Thread.sleep(forTimeInterval: 0.8)
         }
+        // Then until it holds still for 0.6 s: Today's own scroll to the end (-novaScrollToEnd)
+        // may still be gliding, and a tap on a moving row was lost once
+        let end = Date().addingTimeInterval(5)
+        var last = element.exists ? element.frame : .zero
+        var stillSince = Date()
+        while Date() < end, Date().timeIntervalSince(stillSince) < 0.6 {
+            Thread.sleep(forTimeInterval: 0.1)
+            let now = element.exists ? element.frame : .zero
+            if now != last { last = now; stillSince = Date() }
+        }
         return element
     }
 
