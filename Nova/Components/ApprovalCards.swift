@@ -227,8 +227,14 @@ struct ApprovalCardView: View {
         if compact {
             PillButton("Review") { nav.openApprovals() }
         } else if approval.isCoachNote {
-            // A note has nothing to change: OK is its only button (approve, which finishes it)
-            PillButton("OK") { run(.approve) }
+            if pinned && !approval.card.fitsPinned {
+                // OK finishes the note for good, so it is tapped only with the whole note (its why
+                // and its lines) on screen
+                PillButton("Open Approvals") { nav.openApprovals() }
+            } else {
+                // A note has nothing to change: OK is its only button (approve, which finishes it)
+                PillButton("OK") { run(.approve) }
+            }
         } else if approval.isHevyEdit {
             if pinned {
                 // A routine change is approved only with its whole before and after on screen

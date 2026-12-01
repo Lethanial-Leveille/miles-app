@@ -178,9 +178,14 @@ struct CardDetail: Equatable {
         self.why = why
         self.notices = notices
         var body = Array(lines[split...])
-        // The blank line that ends the head, and any trailing blank lines, are not part of a listing
-        while let first = body.first, first.trimmingCharacters(in: .whitespaces).isEmpty { body.removeFirst() }
-        while let last = body.last, last.trimmingCharacters(in: .whitespaces).isEmpty { body.removeLast() }
+        // The blank line that ends the head, and any trailing empty lines, are not part of a
+        // listing. An unchanged blank routine line ("  ", two spaces) is, and is kept (review N7).
+        while let first = body.first, first.isEmpty || first.allSatisfy({ $0 == " " }) && first.count != 2 {
+            body.removeFirst()
+        }
+        while let last = body.last, last.isEmpty || last.allSatisfy({ $0 == " " }) && last.count != 2 {
+            body.removeLast()
+        }
         diff = body.map { Self.line($0) }
     }
 
@@ -207,6 +212,14 @@ struct CardDetail: Equatable {
         case .added: return "Added: \(line.text)"
         case .same, .plain: return line.text
         }
+    }
+
+    // Whether the pinned card (its summary only, two lines) shows the whole note, so OK can be
+    // tapped there: no why, no notices, no lines below, and a summary short enough for two lines
+    // at the largest size the pinned card draws (review S5). Otherwise it opens Approvals.
+    static let pinnedSummaryLimit = 60
+    var fitsPinned: Bool {
+        why == nil && notices.isEmpty && diff.isEmpty && summary.count <= Self.pinnedSummaryLimit
     }
 
     var removedCount: Int { diff.filter { $0.mark == .removed }.count }
