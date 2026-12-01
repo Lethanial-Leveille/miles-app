@@ -18,15 +18,27 @@ struct TaskLinkButton: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: link.kind == "app" ? "book" : "play.circle")
-                        .novaFont(10)
+                        .fontWeight(Theme.Icon.weight)
+                        .accessibilityHidden(true)
+                    // One line until the accessibility sizes, where a long label wraps instead
                     Text(link.label)
-                        .novaFont(11, weight: .medium, design: .monospaced)
-                        .lineLimit(1)
+                        .lineLimit(wraps ? nil : 1)
+                        .minimumScaleFactor(wraps ? 1 : Theme.Pill.titleMinScale)
+                        .multilineTextAlignment(.leading)
                 }
-                .foregroundColor(Theme.accent)
-                .padding(.horizontal, 8)
+                .novaText(Theme.TypeSize.caption, weight: .medium)
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: 1))
+                // A capsule on one line; a rounded card once the label wraps
+                .overlay {
+                    if wraps {
+                        RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
+                            .stroke(Theme.border, lineWidth: Theme.Size.hairline)
+                    } else {
+                        Capsule().stroke(Theme.border, lineWidth: Theme.Size.hairline)
+                    }
+                }
                 // The button is 44pt tall with room around the capsule, so a thumb near it
                 // reaches it and never the title above
                 .padding(.horizontal, 8)
@@ -37,9 +49,12 @@ struct TaskLinkButton: View {
             .accessibilityLabel(link.label)
         case .plainText:
             Text(link.label)
-                .novaFont(11, design: .monospaced)
-                .foregroundColor(Theme.textSecondary)
-                .lineLimit(1)
+                .novaCaption()
+                .foregroundStyle(Theme.textMuted)
+                .lineLimit(wraps ? nil : 1)
         }
     }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var wraps: Bool { typeSize.isAccessibilitySize }
 }

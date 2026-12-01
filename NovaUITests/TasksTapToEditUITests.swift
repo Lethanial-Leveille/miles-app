@@ -1,8 +1,9 @@
 import XCTest
 
-// Drives the Tasks tab on the debug build's local fake (launch argument -NovaUITestTasks).
-// No network, no login, fake data only. The fake has the owner's real Today shape: a one time
-// task, seven track rows (repeat badges, links on three), then "Journal"; backlog "Order paper".
+// Drives Today's task rows on the debug build's local fake (launch argument -NovaUITestTasks).
+// Moved from main's Tasks tab with the Today parity piece; the checks are unchanged. No network,
+// no login, fake data only. The fake has the shape of a real Today: a one time task, seven track
+// rows (repeat badges, links on three), then "Journal"; backlog "Order paper".
 final class TasksTapToEditUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -27,17 +28,36 @@ final class TasksTapToEditUITests: XCTestCase {
     private var editors: XCUIElementQuery { app.textFields.matching(identifier: "Title") }
     private var notes: XCUIElementQuery { app.staticTexts.matching(identifier: note) }
 
-    // The list is lazy: scroll until the row's title exists (the list is long)
+    // The list is lazy: scroll until the row's title exists (the list is long) and sits between
+    // Today's glass header (with the week strip, about the top 200 points) and the bottom bar.
+    // A row scrolled under the header would hand the tap to the header instead.
     @discardableResult
     private func title(_ name: String) -> XCUIElement {
         let element = app.buttons[name]
+        let top = app.frame.minY + app.frame.height * 0.3
+        let bottom = app.frame.maxY - 160
         var tries = 0
-        while !(element.exists && element.frame.maxY < app.frame.maxY - 160) && tries < 6 {
-            app.swipeUp()
+        while tries < 8 {
+            if !element.exists {
+                app.swipeUp()
+            } else if element.frame.minY < top {
+                drag(by: top - element.frame.minY + 60)
+            } else if element.frame.maxY > bottom {
+                drag(by: bottom - element.frame.maxY - 60)
+            } else {
+                break
+            }
             tries += 1
             Thread.sleep(forTimeInterval: 1.0)
         }
         return element
+    }
+
+    // A slow drag of the list by dy points (positive moves the content down), with no fling
+    private func drag(by dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     private func tap(at point: CGPoint) {

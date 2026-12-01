@@ -414,3 +414,100 @@ slowest switch to reach the screen was 381 ms. Full NovaUITests once: 49 of 49 p
 New screenshots: `lock-typed-ax3-keyboard-se.png` and `lock-refused-ax3-keyboard-se.png` (iPhone SE,
 accessibility3, keyboard up); the iPhone 17 Pro screenshots were taken again with the scrolling
 controls and look the same.
+
+## Today parity (Nov 30), built, awaiting review
+
+Merge blocker 1 (plan section 9). Branch `design/nova-d-today` (worktree `nova-design-d-today`), from
+`design/nova-d` at 18ed0d3. Brief: `docs/work/nova-redesign-today-parity.md`.
+
+**Built.**
+- Today's task rows (`TodayView`, `TaskLine`) do everything main's `TasksTabView` did, through the same
+  `TasksTabState` (same requests, the day guard, `assignment_changed`, Idempotency-Key reuse; no new
+  route, no payload change): the circle, in its own 44 point button, finishes or reopens (the row says
+  Sending until the Pi answers); a tap on the title, on its own full width 44 point line, edits it in
+  place (Return saves, the cross puts the old title back) or on a track's task shows why it cannot; the
+  repeat badge is a 44 point button that opens the repeat sheet; links are 44 point buttons; swipe right
+  finishes or reopens; swipe left deletes (not a track's task) or moves an open one time task to the
+  backlog; a delete, a finish or a repeat change offers Undo for five seconds, in a solid toast above
+  Add a task.
+- `NewTaskSheet` gains main's repeat choice (None, Daily, Days with the weekday picker; a repeating task
+  has no day or due date). `RepeatSheet` (with `WeekdayPicker`) moved into its own file. Both stay system
+  sheets with the app's type; errors use `NoticeLine`.
+- `TasksTabView` is deleted; nothing references it. The `-NovaUITestTasks` harness shows Today on its fake.
+- `TaskLinkButton` (shared with Chat) lost its monospace (spec: no monospace anywhere); same geometry.
+- Fixtures (`-novaFixtures`): Reading is a track row, Stretching repeats Mon, Wed, Fri with a link, and
+  rename, delete, change the days, stop a repeat, finish (with a change id) and undo all answer.
+- Tests: the 10 `TasksTapToEditUITests` now drive Today unchanged; `TodayTasksUITests` (11) cover rename,
+  cancel, delete with undo, the toast leaving after five seconds, no delete on a track, finish with
+  undo, changing the days, stopping a repeat with undo, a track's sheet with no stop, links, and adding a
+  daily task. `TodayScreenshotUITests` takes the screenshots and is skipped unless
+  `TEST_RUNNER_NOVA_SHOTS_DIR` is set.
+
+**Decisions I made (the brief was silent; each the safer reading).**
+- Undo's sentence from the Pi ("Put back Call the bank.") is news, not a failure, so it shows without the
+  warning symbol. `TasksTabState` gained `messageIsWarning` for this (one flag set only by a good undo);
+  every other message keeps the warning symbol. No request changed.
+- No red: Delete and Stop repeating are plain, not destructive buttons (as piece 4b did); the swipe
+  tints are the dim cyan (finish) and greys (reopen, delete, backlog), so the white labels stay readable.
+- Delete asks nothing first, as on main; the undo toast is its safety net.
+- The toast sits inside the message bar above Add a task, solid surface with a hairline border (like
+  the pinned approval card), so nothing reads through it; it slides with `Theme.Motion.quick`, a
+  crossfade under Reduce Motion. While an undo runs the button reads "Undoing", no spinner.
+- The circle's tap area is the 44 point square, so titles start 44 points in (the mockup's 38).
+- The weekday circles are 36 points inside a 44 point high tap area that takes a seventh of the row,
+  so seven fit across the sheet on the smallest phone; they stop growing their text at xxxLarge.
+- Badges sit side by side and stack one under another when they do not fit (largest text).
+- `ScheduleStore` takes an optional fetch, and `NewTaskSheet.create` is a swappable static (the same
+  trick as `TaskLinkButton.open`), so the harness never reaches the network.
+
+**Proof.** All 14 checks in `Tests/` pass (the Tasks ones with the multi source command in
+`docs/tasks-day-guard.md`; `TasksEditingChecks` and `TasksDayGuardChecks` unchanged and passing with
+the new flag). Debug and Release build with no warnings; the Release binary has none of
+`novaFixtures`, `NovaUITestTasks`, `FakeTasksBackend`, `UITestTasksHarness`, `fake.log`, `NOVA_SHOTS`,
+the fixture tasks' links or titles, and does have Today's own strings. NovaUITests twice in full: run A
+61 executed, 60 passed, 0 failed, 1 skipped (the screenshot driver); run B the same. Before the full
+runs, while building: `testCircleCompletesOnlyItsRow` failed once as the first test right after
+install (the log stayed empty after the tap; it passed on the rerun and in both full runs, cause not
+found), and `testDeleteBySwipeOffersUndoAndUndoPutsItBack` failed once on my own query (the undo
+sentence is a button, since a tap dismisses it, not static text; fixed in the test). Screenshots in
+`docs/design/progress/today/`, normal and `-largest-text` (accessibility3): the screen, the task rows
+with the badge and link, a track's note, the undo toast, a title being edited (the simulator's
+hardware keyboard hides the soft one), the repeat sheet and the add sheet's days.
+
+**Review fixes (Nov 30, after the Claude review of Today parity: no blockers, two should fix).**
+- What a task action says (409 `day_changed`, `assignment_changed`, any refusal, the Pi's sentence
+  after an undo) was a List row in the Tasks section, so after an action far down the list it showed
+  above rows scrolled out of view. It is now pinned in the bottom bar, above the undo toast and Add a
+  task, on the same solid card as the toast, warning symbol kept, never red; a tap dismisses it.
+- VoiceOver announces the undo toast ("Deleted X. Undo available for five seconds.") and every new
+  message, through `TodayAnnouncer` (debug builds also hand each to the UI test fake).
+- Badges and the link label keep one line until the accessibility sizes, where they wrap instead of
+  truncating (the link's capsule becomes a rounded card when it wraps).
+- A failed refresh no longer says it twice: "Could not refresh" shows in the Tasks section only when no
+  message is pinned (the pinned message already carries the reason).
+- The fake refuses Journal's finish (the last row) as a 409 `day_changed`. New UI tests:
+  `testAFailureFarDownTheListShowsOnScreen` (the notice is on screen, hittable, above Add a task, while
+  the list stays scrolled down at Journal; it is announced; a tap dismisses it; nothing is retried) and
+  `testTheUndoToastIsAnnouncedWithUndo`. `TodayTasksUITests` now has 13.
+- Proof after the fixes: 14 of 14 checks pass; Debug and Release build with no warnings and Release has
+  no fixture or fake strings (`TodayAnnouncer.heard` is debug only); `TodayTasksUITests` 13 of 13;
+  full NovaUITests: run C 63 executed, 2 failed (below), then after the test fix run D 63 executed,
+  62 passed, 0 failed, 1 skipped (the screenshot driver). Screenshots retaken at both sizes (the
+  pinned message shows in `today-editing`).
+- Run C failures. `TasksTapToEditUITests.testTapRow6TrackWithLinkShowsNoteOnRow6Only` then failed 2 of
+  3 alone. Cause found in the failure's hierarchy: the scroll helper only kept a row clear of the
+  bottom bar, and the new 14 point announcement label in the fake shifted where one swipe lands, so
+  "Listen to Show B" sat at y 125 to 169, under the glass header and week strip (which end near y 200),
+  and the tap went to the header. Fixed in both Today test files: the helper now places the row
+  between the header and the bottom bar with slow drags (no fling). It then passed 3 of 3 alone and in
+  both full classes (23 of 23). What the tests check is unchanged. `UnlockUITests.
+  testASessionLostMidUnlockBringsBackAUsableLockScreen` (piece 5, nothing here touches it) failed once
+  and passed 3 of 3 on rerun and in run D: a flake, cause not found.
+
+**Known limits.**
+- No screenshot shows a pinned failure with its warning symbol (the fixtures cannot refuse one task
+  without refusing all); the UI test checks it on the fake.
+- While a row waits on the Pi its badges are replaced by "Sending" (as Today did before), so the repeat
+  badge cannot be tapped then; its link stays.
+- An edit left open (no Return, no cross) stays open while you scroll, as on main.
+- Not run: the real Pi, the phone. Swipes were driven by XCUITest only.
