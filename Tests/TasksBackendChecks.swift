@@ -151,6 +151,7 @@ struct TasksBackendChecks {
         try checkDecoding()
         checkLines()
         try checkResumeAnswers()
+        checkPausedGroups()
         try await checkResumeOnTheWire()
         await checkResumeInState()
         try await checkSteps()
@@ -181,8 +182,25 @@ struct TasksBackendChecks {
         } catch APIError.rejected(let words) {
             expect(words == "Nothing was changed. That card was already used.", "409 stays a refusal")
         }
+        // The swap card's choice takes the same rules (review S4); a Mac request's choose does not
+        Script.shared.set("POST", "/approvals/18/choose", [.json(410, #"{"detail":"Nothing was changed. That card expired."}"#)])
+        do {
+            _ = try await APIService.chooseApproval(id: 18, choice: "Lift L1 tempo", card: true)
+            preconditionFailure("Expected 410")
+        } catch APIError.cardGone(let words) {
+            expect(words == "Nothing was changed. That card expired.", words)
+        }
+        Script.shared.set("POST", "/approvals/12/choose", [.json(410, #"{"detail":"That request expired, so nothing was done."}"#)])
+        do {
+            _ = try await APIService.chooseApproval(id: 12, choice: "Yes")
+            preconditionFailure("Expected 410")
+        } catch APIError.cardGone {
+            preconditionFailure("a Mac request's 410 is not a card's")
+        } catch {}
         let seen = Script.shared.take()
-        expect(seen.map(\.path) == ["/approvals/15/approve", "/approvals/16/skip", "/approvals/17/approve"], "paths")
+        expect(seen.map(\.path) == ["/approvals/15/approve", "/approvals/16/skip", "/approvals/17/approve",
+                                    "/approvals/18/choose", "/approvals/12/choose"], "paths")
+        expect(seen.last.map { $0.body.contains("Yes") } == true, "the choice is sent")
     }
 
     // An older backend decodes with every feature hidden; the new one decodes every field
@@ -241,6 +259,46 @@ struct TasksBackendChecks {
         expect(approval.outcome == .throughApproval(19), "through an approval")
         let empty = try decode(PauseResumeResponse.self, "{}")
         expect(empty.outcome == nil, "an answer with neither is not acted on")
+        // A task the app cannot read does not turn a real resume into a failure (N4)
+        let odd = try decode(PauseResumeResponse.self, #"{"task":{"id":"x"},"change_id":63}"#)
+        expect(odd.outcome == .resumed(task: nil, changeID: 63), "the change still counts")
+    }
+
+    // Today's Paused section, one row per pause (review S2, S3)
+    static func checkPausedGroups() {
+        func row(_ id: Int, _ title: String, pause: Int?, category: String? = "workout",
+                 track: TaskTrack? = nil) -> NovaTask {
+            NovaTask(id: id, title: title, shortTitle: nil, notes: nil, daily: true, status: "pending",
+                     mustDo: false, scheduledFor: nil, dueDate: nil, overdue: false, hasBlock: false, source: nil,
+                     track: track, pausedUntil: "2026-12-04", pauseId: pause, category: category)
+        }
+        // Run B under its own pause 52 and under the workouts group 54, with Lift day and Easy ride
+        let paused = [row(41, "Run B", pause: 52), row(41, "Run B", pause: 54), row(43, "Lift day", pause: 54),
+                      row(44, "Easy ride", pause: 54, category: "cardio"), row(43, "Lift day", pause: 54)]
+        let groups = PausedGroup.groups(paused)
+        expect(groups.map(\.id) == ["pause-52", "pause-54"], "\(groups.map(\.id))")
+        expect(Set(groups.map(\.id)).count == groups.count, "unique keys for the ForEach")
+        expect(groups[1].items.map(\.id) == [41, 43, 44], "each item once under its pause")
+        expect(groups[0].title == "Run B" && !groups[0].isGroup && groups[0].itemsLine == nil, "one item")
+        expect(groups[1].title == "Workouts" && groups[1].isGroup, groups[1].title)
+        expect(groups[1].itemsLine == "Run B, Lift day and Easy ride", groups[1].itemsLine ?? "")
+        expect(groups[1].pausedLine == "Paused until Fri Dec 4", groups[1].pausedLine)
+        expect(PausedGroup.itemCount(paused) == 3, "the count names each item once")
+        // The toast names what really resumed: the answer to a group has no task
+        expect(groups[1].resumedLine(answer: nil) == "Resumed your workouts", groups[1].resumedLine(answer: nil))
+        expect(groups[0].resumedLine(answer: paused[0]) == "Resumed Run B", "a task pause")
+        let single = PausedGroup.groups([row(43, "Lift day", pause: 55)])[0]
+        expect(single.resumedLine(answer: nil) == "Resumed your workouts", "a group of one is still the group")
+        // A track pause: the track's name
+        let track = TaskTrack(id: 3, name: "Proverbs", kind: "proverbs")
+        let reading = PausedGroup.groups([row(60, "Proverbs 1", pause: 70, category: nil, track: track),
+                                          row(61, "Proverbs 2", pause: 70, category: nil, track: track)])[0]
+        expect(reading.title == "Proverbs" && reading.resumedLine(answer: paused[0]) == "Resumed Proverbs", reading.title)
+        // Mixed items with no shared name
+        let mixed = PausedGroup.groups([row(1, "A", pause: 80, category: nil), row(2, "B", pause: 80, category: nil)])[0]
+        expect(mixed.title == "2 items" && mixed.itemsLine == "A and B", mixed.title)
+        // A row with no pause id stands alone, keyed by its task
+        expect(PausedGroup.groups([row(9, "C", pause: nil)]).map(\.id) == ["task-9"], "no pause id")
     }
 
     // POST /pauses/{id}/resume: no body, a key that a retry reuses, refusals in words
@@ -301,7 +359,9 @@ struct TasksBackendChecks {
             .success(.resumed(task: paused, changeID: 61)),
             .success(.throughApproval(19)),
             .failure(APIError.rejected("Nothing was changed. Run B isn't paused.")),
+            .success(.resumed(task: nil, changeID: 62)),
         ]
+        let one = PausedGroup.groups([paused])[0]
         var fetches = 0
         var asked: [Int] = []
         let state = TasksTabState(fetchOverview: {
@@ -312,29 +372,42 @@ struct TasksBackendChecks {
             return try answers.removeFirst().get()
         }, sleep: { _ in })
 
-        await state.resume(paused)
+        await state.resume(one)
         expect(asked == [52] && fetches == 1, "one resume, then the list is read again")
         expect(state.toast.offer?.changeID == 61 && state.toast.offer?.text == "Resumed Run B", "undo offered")
         expect(state.message == nil && state.approvalToOpen == nil, "nothing else said")
         expect(state.resuming.isEmpty, "not resuming after the answer")
 
-        await state.resume(paused)
+        await state.resume(one)
         expect(state.approvalToOpen == 19, "the approval is handed to Today")
         expect(state.message == TasksTabState.throughApprovalMessage("Run B") && !state.messageIsWarning,
                "said as news, not a failure")
         state.approvalOpened()
         expect(state.approvalToOpen == nil, "opened once")
 
-        await state.resume(paused)
+        await state.resume(one)
         expect(state.message == "Nothing was changed. Run B isn't paused." && state.messageIsWarning,
                "a refusal is a failure in words")
         expect(fetches == 3, "read again after a refusal too")
 
+        // A group pause: one Resume for its items, and the toast names the group (review S2)
+        let lift = NovaTask(id: 43, title: "Lift day", shortTitle: nil, notes: nil, daily: true, status: "pending",
+                            mustDo: false, scheduledFor: nil, dueDate: nil, overdue: false, hasBlock: false,
+                            source: nil, pausedUntil: nil, pauseId: 54, category: "workout")
+        var runB = paused
+        runB.category = "workout"
+        runB.pauseId = 54
+        let workouts = PausedGroup.groups([runB, lift])[0]
+        await state.resume(workouts)
+        expect(asked.last == 54 && asked.count == 4, "one request for the group")
+        expect(state.toast.offer?.changeID == 62 && state.toast.offer?.text == "Resumed your workouts",
+               state.toast.offer?.text ?? "no toast")
+
         // A row with no pause id has no Resume to send
         var noPause = paused
         noPause.pauseId = nil
-        await state.resume(noPause)
-        expect(asked.count == 3, "nothing sent without a pause id")
+        await state.resume(PausedGroup.groups([noPause])[0])
+        expect(asked.count == 4, "nothing sent without a pause id")
     }
 
     // The steps row: a tap says the sentence without a request; a 409 metric from the Pi is the

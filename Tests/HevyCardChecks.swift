@@ -106,6 +106,18 @@ struct HevyCardChecks {
                               detail: "Your first week back with Skill A: go easier for 7 days.\nSkill A hold: about 20 seconds.\nYour routines stay exactly as saved; this is a note only.")
         expect(note.diff.isEmpty && note.notices.count == 2, "note lines")
 
+        // Pinned, a note's OK shows only when the whole note is there (review S5)
+        expect(!note.fitsPinned, "a note with lines opens Approvals")
+        expect(!CardDetail(summary: "Lift L1 stalled.", detail: "Lift L1 stalled.\nWhy: three flat sessions").fitsPinned,
+               "a why line opens Approvals")
+        expect(CardDetail(summary: "Rest day well taken.", detail: "Rest day well taken.").fitsPinned, "a bare short note")
+        expect(!CardDetail(summary: String(repeating: "a", count: 61), detail: nil).fitsPinned, "too long for two lines")
+
+        // An unchanged blank routine line at either end of the listing is kept (N7)
+        let edges = CardDetail(summary: "s", detail: "s\n\n  \n+ Set 4\n  \n")
+        expect(edges.diff == [.init(mark: .same, text: ""), .init(mark: .added, text: "Set 4"), .init(mark: .same, text: "")],
+               "\(edges.diff)")
+
         // Marked by symbol, never by color alone, and read aloud by what they are
         expect(CardDetail.symbol(.removed) == "−" && CardDetail.symbol(.added) == "+", "symbols")
         expect(CardDetail.spoken(.init(mark: .removed, text: "x")) == "Removed: x", "spoken")
@@ -152,7 +164,7 @@ struct HevyCardChecks {
         let now = Date(timeIntervalSince1970: 1_796_000_000)   // Nov 30 2026
         let early = card(15, status: "expired")   // expires 2026-12-07, after now
         let replaced = L.afterFailure(.approve, .gone, read: early, shown: card(15), now: now)
-        expect(replaced == .settled(.init(kind: .expired, line: L.cardReplacedLine)), "\(replaced)")
+        expect(replaced == .settled(.init(kind: .expired, line: L.cardReplacedLine, replaced: true)), "\(replaced)")
         expect(L.cardReplacedLine == "This card was replaced by a newer one.", "the words")
         expect(L.isWarning(replaced.settled!.kind) && L.isReplaced(replaced), "warning, and a refresh")
         let skipped = L.afterFailure(.skip, .gone, read: early, now: now)
@@ -164,6 +176,17 @@ struct HevyCardChecks {
         let expiredState = L.afterFailure(.approve, .gone, read: early, now: late)
         expect(expiredState == .settled(.init(kind: .expired, line: L.cardExpiredLine)) && !L.isReplaced(expiredState),
                "expired, not replaced")
+        // The phone's clock a minute behind the Pi's: a card that truly expired still reads expired (N3)
+        let expiry = early.expiresDate!
+        expect(!L.isReplaced(L.afterFailure(.approve, .gone, read: early, now: expiry.addingTimeInterval(-60))),
+               "within the margin it expired")
+        expect(L.isReplaced(L.afterFailure(.approve, .gone, read: early, now: expiry.addingTimeInterval(-600))),
+               "well before its expiry it was replaced")
+        // The flag, not the words, asks for the refresh (N2)
+        expect(!L.isReplaced(.settled(.init(kind: .expired, line: L.cardReplacedLine))), "words alone do not")
+        // A swap card's choice answered 410 reads the same way (S4)
+        expect(L.isReplaced(L.afterFailure(.choose("Lift L1 tempo"), .gone, read: card(18, status: "expired"), now: now)),
+               "the swap card's 410")
         // A 410 never settles a Mac request this way: only Pi cards are sent through the card route
         expect(!L.isReplaced(L.afterFailure(.approve, .refused("That request expired, so nothing was done."),
                                             read: decode("""

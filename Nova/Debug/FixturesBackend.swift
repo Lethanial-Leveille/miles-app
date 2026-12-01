@@ -11,13 +11,17 @@ import Foundation
 //                        Skill A (Resume opens its Hevy card, id 19), Run B (Resume ends the
 //                        pause and offers Undo) and Stretch C (Resume answers 409 not_paused).
 // -novaResumeGone        every Resume answers 404, an unknown pause
+// -novaFixturesGroupPause  the workouts group is paused too (pause 54: Run B, Lift day, Easy ride,
+//                        so Run B is under two pauses); its Resume answers with no task
 // -novaFixturesHevy "15,16,17,18"   the approvals list holds those Pi cards instead of the Mac's
 //                        requests: 15 an edit he asked for, 16 a coach raise with its why,
 //                        17 a coach note (OK only), 18 a variation swap with options. 19 (Skill
-//                        A's restore) joins after Skill A's Resume.
+//                        A's restore) joins after Skill A's Resume. 21 a short coach note with
+//                        nothing but its summary (pinned, its OK is in place).
 // -novaHevyOutcome ok|changed|replaced   how an approve of a Hevy card ends: applied, "Your
 //                        routine changed in Hevy since this was proposed" (failed), or for card 15
-//                        a 410 because card 20 replaced it (the backend's supersede, 40891d8)
+//                        a 410 because card 20 replaced it (the backend's supersede, 40891d8);
+//                        replaced also makes the swap card 18's choice answer 410 (card 20 shows)
 nonisolated enum BackendFixtures {
     private static let lock = NSLock()
     private static var args: [String] { ProcessInfo.processInfo.arguments }
@@ -108,11 +112,26 @@ nonisolated enum BackendFixtures {
             days[0]["tasks"] = tasks
             overview["days"] = days
         }
-        overview["paused"] = pausedSeeds.filter { !resumed.contains($0.pause) }.map { seed in
+        var paused = pausedSeeds.filter { !resumed.contains($0.pause) }.map { seed in
             task(seed.id, seed.title, extra: ["category": "workout", "pause_id": seed.pause,
                                               "paused_until": seed.until.map { day($0) as Any } ?? NSNull()])
         }
+        // -novaFixturesGroupPause: the workouts group is paused too (pause 54), one row per member
+        // as the Pi sends it, Run B a second time (it is under its own pause as well)
+        if groupPauseOn, !resumed.contains(groupPause) {
+            paused += groupMembers.map { member in
+                task(member.id, member.title, extra: ["category": member.category, "pause_id": groupPause,
+                                                      "paused_until": day(6)])
+            }
+        }
+        overview["paused"] = paused
     }
+
+    static var groupPauseOn: Bool { args.contains("-novaFixturesGroupPause") }
+    static let groupPause = 54
+    private static let groupMembers: [(id: Int, title: String, category: String)] = [
+        (41, "Run B", "workout"), (43, "Lift day", "workout"), (44, "Easy ride", "cardio"),
+    ]
 
     // POST /tasks/<id>/complete or /reopen for the rows above. Nil: not one of ours.
     static func taskAction(id: Int, action: String) -> (Int, Any)? {
@@ -130,6 +149,16 @@ nonisolated enum BackendFixtures {
     // POST /pauses/<id>/resume
     static func resume(pause: Int) -> (Int, Any) {
         lock.lock(); defer { lock.unlock() }
+        if pause == groupPause, groupPauseOn, !args.contains("-novaResumeGone") {
+            // A group pause ends with no task in the answer, as the Pi's does
+            if resumed.contains(pause) {
+                return (409, ["detail": "Nothing was changed. Your workouts aren't paused.", "code": "not_paused"])
+            }
+            resumed.insert(pause)
+            changeCount += 1
+            lastResume = (changeCount, pause, "your workouts")
+            return (200, ["task": NSNull(), "change_id": changeCount])
+        }
         guard !args.contains("-novaResumeGone"), let seed = pausedSeeds.first(where: { $0.pause == pause }) else {
             return (404, ["detail": "No pause with that id"])
         }
@@ -169,7 +198,7 @@ nonisolated enum BackendFixtures {
         return Set(spec.split(separator: ",").compactMap { Int($0) })
     }
 
-    static func handles(_ id: Int) -> Bool { (15...20).contains(id) }
+    static func handles(_ id: Int) -> Bool { (15...21).contains(id) }
 
     private static let made = Date()
 
@@ -251,6 +280,12 @@ nonisolated enum BackendFixtures {
             payload = ["card": "stall_note", "why": why]
             detailHead = ["Why: \(why)"]
             object["expires_at"] = iso(made.addingTimeInterval(7 * 24 * 3600))
+        case 21:
+            // A note that is all summary: the pinned card shows it whole, so OK is there
+            object["kind"] = "coach_note"
+            summary = "Rest day well taken. Back at it tomorrow."
+            payload = ["card": "note"]
+            object["expires_at"] = iso(made.addingTimeInterval(7 * 24 * 3600))
         case 18:
             summary = "Swap Lift L1 in Routine A for a variation"
             let why = "Lift L1 stalled again after the note."
@@ -303,12 +338,14 @@ nonisolated enum BackendFixtures {
         }
         // -novaHevyOutcome replaced: a second edit in the same turn replaced card 15 with card 20
         // just before the tap, as the Pi's supersede does (the old card expires, 410, nothing written)
-        if id == 15, UserDefaults.standard.string(forKey: "novaHevyOutcome") == "replaced", action != "choose" {
-            cardStatus[15] = "expired"
+        // (and the swap card 18's choice, which takes the same Hevy card rules)
+        if UserDefaults.standard.string(forKey: "novaHevyOutcome") == "replaced",
+           (id == 15 && action != "choose") || (id == 18 && action == "choose") {
+            cardStatus[id] = "expired"
             replacedBy20 = true
             return (410, ["detail": "Nothing was changed. That card expired."])
         }
-        let isNote = id == 17
+        let isNote = id == 17 || id == 21
         switch action {
         case "skip":
             cardStatus[id] = "skipped"
