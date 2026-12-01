@@ -1,8 +1,9 @@
 import XCTest
 
-// Drives the Tasks tab on the debug build's local fake (launch argument -NovaUITestTasks).
-// No network, no login, fake data only. The fake has the owner's real Today shape: a one time
-// task, seven track rows (repeat badges, links on three), then "Journal"; backlog "Order paper".
+// Drives Today's task rows on the debug build's local fake (launch argument -NovaUITestTasks).
+// Moved from main's Tasks tab with the Today parity piece; the checks are unchanged. No network,
+// no login, fake data only. The fake has the shape of a real Today: a one time task, seven track
+// rows (repeat badges, links on three), then "Journal"; backlog "Order paper".
 final class TasksTapToEditUITests: XCTestCase {
     private var app: XCUIApplication!
 

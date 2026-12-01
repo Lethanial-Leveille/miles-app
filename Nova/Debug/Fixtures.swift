@@ -319,7 +319,20 @@ nonisolated enum FixtureData {
             let title = (object?["title"] as? String) ?? "New task"
             lock.lock(); defer { lock.unlock() }
             let id = 100 + added.count
-            let task = taskObject(id: id, title: title, done: false)
+            var task = taskObject(id: id, title: title, done: false)
+            // "daily" or "repeat" with weekdays make a repeating task on today's list
+            switch object?["where"] as? String {
+            case "daily":
+                task["daily"] = true
+                task["repeat_label"] = "Daily"
+            case "repeat":
+                let days = (object?["weekdays"] as? [Int]) ?? []
+                task["daily"] = true
+                task["weekdays"] = days
+                task["repeat_label"] = weekdayLabel(days)
+            default:
+                break
+            }
             added.append(task)
             return json(["task": task])
         case ("POST", "/chat/stream"):
@@ -350,15 +363,26 @@ nonisolated enum FixtureData {
             movedToBacklog.insert(id)
             return json(["task": taskObject(id: id, title: taskTitle(id), done: false)])
         }
-        // /tasks/<id>/complete and /reopen
+        // /tasks/<id>/complete and /reopen. A finish can be undone.
         if method == "POST", parts.count == 3, parts[0] == "tasks", let id = Int(parts[1]) {
             lock.lock(); defer { lock.unlock() }
+            var change: Any = NSNull()
             switch parts[2] {
-            case "complete": finished.insert(id)
-            case "reopen":   finished.remove(id)
-            default:         return nil
+            case "complete":
+                change = recordChange("Reopened \(renamed[id] ?? taskTitle(id)).")
+                finished.insert(id)
+            case "reopen":
+                finished.remove(id)
+            default:
+                return nil
             }
-            return json(["task": taskObject(id: id, title: taskTitle(id), done: finished.contains(id))])
+            return json(["task": taskObject(id: id, title: taskTitle(id), done: finished.contains(id)),
+                         "change_id": change])
+        }
+        // Rename, change the days, stop a repeat, delete, undo
+        if method == "PATCH" || method == "DELETE" || (method == "POST" && parts.first == "tasks") {
+            lock.lock(); defer { lock.unlock() }
+            if let answer = taskEdit(method: method, parts: parts, body: body) { return answer }
         }
         // Memory: approve and delete change the fixture's own state only
         if parts.count >= 2, parts[0] == "memories", let id = Int(parts[1]) {
@@ -710,10 +734,111 @@ nonisolated enum FixtureData {
             ?? added.first { ($0["id"] as? Int) == id }?["title"] as? String ?? "Task"
     }
 
+    // Reading comes from a track (its title cannot be edited and it cannot be deleted), and
+    // Stretching repeats on chosen days with a link, so Today shows a repeat badge, a track
+    // and a link button
+    nonisolated(unsafe) private static let seedExtras: [Int: [String: Any]] = [
+        2: ["daily": true, "repeat_label": "Daily", "weekdays": NSNull(),
+            "track": ["id": 1, "name": "Book", "kind": "book"]],
+        3: ["daily": true, "repeat_label": "Mon, Wed, Fri", "weekdays": [1, 3, 5],
+            "link": ["url": "https://www.example.com/stretching", "kind": "youtube", "label": "Watch the routine"]],
+    ]
+
+    // What the task editing routes changed while the app runs
+    nonisolated(unsafe) private static var renamed: [Int: String] = [:]
+    nonisolated(unsafe) private static var deleted: Set<Int> = []
+    nonisolated(unsafe) private static var stoppedRepeat: Set<Int> = []
+    nonisolated(unsafe) private static var changedDays: [Int: [Int]] = [:]
+    // The newest change, and how things stood before it, for the undo toast
+    private struct TaskSnapshot {
+        let finished: Set<Int>, renamed: [Int: String], deleted: Set<Int>
+        let stoppedRepeat: Set<Int>, changedDays: [Int: [Int]]
+        let said: String
+    }
+    nonisolated(unsafe) private static var lastChange: (id: Int, before: TaskSnapshot)?
+    nonisolated(unsafe) private static var changeCount = 700
+
+    // Call with the lock held
+    private static func recordChange(_ said: String) -> Int {
+        changeCount += 1
+        lastChange = (changeCount, TaskSnapshot(finished: finished, renamed: renamed, deleted: deleted,
+                                                stoppedRepeat: stoppedRepeat, changedDays: changedDays,
+                                                said: said))
+        return changeCount
+    }
+
+    private static func weekdayLabel(_ days: [Int]) -> String {
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        return days.count == 7 ? "Daily" : days.sorted().map { names[$0 - 1] }.joined(separator: ", ")
+    }
+
     private static func taskObject(id: Int, title: String, done: Bool) -> [String: Any] {
-        ["id": id, "title": title, "short_title": NSNull(), "notes": NSNull(), "daily": false,
-         "status": done ? "done" : "pending", "must_do": false, "scheduled_for": NSNull(),
-         "due_date": NSNull(), "overdue": false, "has_block": false, "source": "fixtures"]
+        var object: [String: Any] = ["id": id, "title": renamed[id] ?? title, "short_title": NSNull(),
+                                     "notes": NSNull(), "daily": false,
+                                     "status": done ? "done" : "pending", "must_do": false, "scheduled_for": NSNull(),
+                                     "due_date": NSNull(), "overdue": false, "has_block": false, "source": "fixtures"]
+        if let extras = seedExtras[id], !stoppedRepeat.contains(id) {
+            object.merge(extras) { $1 }
+            if let days = changedDays[id] {
+                object["weekdays"] = days
+                object["repeat_label"] = weekdayLabel(days)
+            }
+        }
+        // A task made with a repeat in the add sheet
+        if let made = added.first(where: { ($0["id"] as? Int) == id }), made["daily"] as? Bool == true,
+           !stoppedRepeat.contains(id) {
+            object["daily"] = true
+            object["repeat_label"] = made["repeat_label"]
+            object["weekdays"] = changedDays[id] ?? made["weekdays"] ?? NSNull()
+            if let days = changedDays[id] { object["repeat_label"] = weekdayLabel(days) }
+        }
+        return object
+    }
+
+    // PATCH and DELETE /tasks/<id>, POST /tasks/changes/<id>/undo. Call with the lock held.
+    private static func taskEdit(method: String, parts: [String], body: Data) -> FixtureAnswer? {
+        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        if method == "POST", parts.count == 4, parts[0] == "tasks", parts[1] == "changes", parts[3] == "undo",
+           let id = Int(parts[2]) {
+            guard let change = lastChange, change.id == id else {
+                return json(["detail": "Only the newest change can be undone."], status: 409)
+            }
+            finished = change.before.finished
+            renamed = change.before.renamed
+            deleted = change.before.deleted
+            stoppedRepeat = change.before.stoppedRepeat
+            changedDays = change.before.changedDays
+            lastChange = nil
+            return json(["said": change.before.said, "task": NSNull(), "calendar": NSNull()])
+        }
+        guard parts.count == 2, parts[0] == "tasks", let id = Int(parts[1]) else { return nil }
+        let title = renamed[id] ?? taskTitle(id)
+        switch method {
+        case "PATCH":
+            if let newTitle = object["title"] as? String {
+                renamed[id] = newTitle
+                return json(["task": taskObject(id: id, title: newTitle, done: finished.contains(id)),
+                             "change_id": NSNull(), "calendar": NSNull()])
+            }
+            if let days = object["weekdays"] as? [Int] {
+                let change = recordChange("Put back the days of \(title).")
+                changedDays[id] = days
+                return json(["task": taskObject(id: id, title: title, done: finished.contains(id)),
+                             "change_id": change, "calendar": NSNull()])
+            }
+            if object["repeat"] as? Bool == false {
+                let change = recordChange("\(title) repeats again.")
+                stoppedRepeat.insert(id)
+                return json(["task": NSNull(), "change_id": change, "calendar": NSNull()])
+            }
+            return json(["detail": "Nothing to change."], status: 422)
+        case "DELETE":
+            let change = recordChange("Put back \(title).")
+            deleted.insert(id)
+            return json(["change_id": change])
+        default:
+            return nil
+        }
     }
 
     private static func tasksOverview(empty: Bool) -> [String: Any] {
@@ -726,12 +851,14 @@ nonisolated enum FixtureData {
             let date = at(day: offset, hour: 12)
             var tasks: [[String: Any]] = []
             if !empty {
-                tasks = seedTasks.filter { $0.day == offset && !movedToBacklog.contains($0.id) }.map {
+                tasks = seedTasks.filter { $0.day == offset && !movedToBacklog.contains($0.id) && !deleted.contains($0.id) }.map {
                     taskObject(id: $0.id, title: $0.title, done: finished.contains($0.id))
                 }
                 if offset == 0 {
-                    tasks += added.map { taskObject(id: $0["id"] as! Int, title: $0["title"] as! String,
-                                                    done: finished.contains($0["id"] as! Int)) }
+                    tasks += added.filter { !deleted.contains($0["id"] as! Int) }.map {
+                        taskObject(id: $0["id"] as! Int, title: $0["title"] as! String,
+                                   done: finished.contains($0["id"] as! Int))
+                    }
                 }
             }
             days.append(["date": plainDay(date),
@@ -740,8 +867,10 @@ nonisolated enum FixtureData {
         }
         var backlog: [[String: Any]] = []
         if !empty {
-            backlog = backlogSeeds().map { taskObject(id: $0.id, title: $0.title, done: finished.contains($0.id)) }
-            backlog += seedTasks.filter { movedToBacklog.contains($0.id) }.map {
+            backlog = backlogSeeds().filter { !deleted.contains($0.id) }.map {
+                taskObject(id: $0.id, title: $0.title, done: finished.contains($0.id))
+            }
+            backlog += seedTasks.filter { movedToBacklog.contains($0.id) && !deleted.contains($0.id) }.map {
                 taskObject(id: $0.id, title: $0.title, done: false)
             }
         }
