@@ -131,6 +131,11 @@ final class TasksTapToEditUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.1)
             if link.frame != f { f = link.frame; stillSince = Date() }
         }
+        // A list that never came to rest is the cause, said as such (review N6)
+        guard Date().timeIntervalSince(stillSince) >= 0.6 else {
+            XCTFail("the link's row never held still for 0.6 s within 5 s (last frame \(f))")
+            return
+        }
         link.tap()
         XCTAssertEqual(log, "open https://example.invalid/series-c")
         tap(at: CGPoint(x: f.midX, y: f.maxY + 8))

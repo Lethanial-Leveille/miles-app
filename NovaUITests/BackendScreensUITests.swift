@@ -38,7 +38,8 @@ final class BackendScreensUITests: XCTestCase {
 
     private var messageValue: String { (message.value as? String) ?? "" }
 
-    private var probe: XCUIElement { app.staticTexts["talk.probe"] }
+    // With a push sheet up there is a second copy in the sheet; both read the same values
+    private var probe: XCUIElement { app.staticTexts.matching(identifier: "talk.probe").firstMatch }
 
     private func probeValue(_ key: String) -> String {
         for pair in probe.label.components(separatedBy: " last=")[0].split(separator: " ") {
@@ -157,6 +158,28 @@ final class BackendScreensUITests: XCTestCase {
         XCTAssertTrue(words(41).contains { $0.hasPrefix("Run B") && $0.contains("Paused until ") }, "\(words(41))")
         XCTAssertTrue(words(42).contains { $0.hasPrefix("Stretch C") && $0.hasSuffix("Paused") }, "\(words(42))")
         XCTAssertFalse(words(42).contains { $0.contains("until") }, "a pause with no end has no day")
+    }
+
+    // The workouts group paused (pause 54: Run B, Lift day, Easy ride), and Run B under its own
+    // pause too: the group is one row with one Resume, Run B's own row stays, and the toast names
+    // the group (review S2, S3)
+    func testAGroupPauseShowsOnceWithOneResume() {
+        launchToday(["-novaFixturesGroupPause"], toEnd: true)
+        let group = reveal(element("today.paused.pause.54"))
+        XCTAssertTrue(group.exists, "no group row")
+        let words = group.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+        XCTAssertTrue(words.contains("Workouts"), words)
+        XCTAssertTrue(words.contains("Run B, Lift day and Easy ride"), words)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Resume Workouts'")).count, 1, "one Resume")
+        XCTAssertFalse(app.buttons["Resume Lift day"].exists || app.buttons["Resume Easy ride"].exists,
+                       "a Resume per item")
+        XCTAssertTrue(app.buttons["Resume Run B"].exists, "Run B's own pause keeps its row")
+        app.buttons["Resume Workouts"].tap()
+        let toast = element("today.undo")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "no undo toast")
+        XCTAssertTrue(toast.staticTexts["Resumed your workouts"].exists, toast.debugDescription)
+        waitFor(!self.element("today.paused.pause.54").exists, "the group is still paused")
+        XCTAssertTrue(element("today.paused.41").exists, "Run B's own pause is untouched")
     }
 
     func testPausedSectionIsHiddenWhenNothingIsPaused() {
@@ -350,12 +373,120 @@ final class BackendScreensUITests: XCTestCase {
         XCTAssertEqual(probeValue("cardcalls"), "")
     }
 
-    func testPinnedCoachNoteOKInChat() {
+    // A note with a why line: the pinned card cannot show it whole, so OK is in Approvals (review S5)
+    func testPinnedCoachNoteWithAWhyOpensApprovalsFirst() {
         launch(screen: "chat", extra: ["-novaFixturesHevy", "17"])
         XCTAssertTrue(element("approval.card.17").waitForExistence(timeout: 10), "no pinned card")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertNil(shown("OK"), "OK finishes a note whose why is not on screen")
+        tapShown("Open Approvals")
+        XCTAssertTrue(element("approval.why.17").waitForExistence(timeout: 8), "Approvals did not show the why")
         tapShown("OK")
         waitForLabel("approval.status.17", containing: "Noted.")
         XCTAssertEqual(probeValue("cardcalls"), "approve:17")
+    }
+
+    // A note that is all summary is whole on the pinned card, so its OK is there
+    func testPinnedShortCoachNoteOKInChat() {
+        launch(screen: "chat", extra: ["-novaFixturesHevy", "21"])
+        XCTAssertTrue(element("approval.card.21").waitForExistence(timeout: 10), "no pinned card")
+        tapShown("OK")
+        waitForLabel("approval.status.21", containing: "Noted.")
+        XCTAssertEqual(probeValue("cardcalls"), "approve:21")
+    }
+
+    // The swap card's choice takes the Hevy card rules: a 410 before its expiry is a replacement,
+    // said so, and the list is read again (review S4)
+    func testAReplacedSwapCardSaysSoAndTheNewCardShows() {
+        launch(screen: "approvals", extra: ["-novaFixturesHevy", "18", "-novaHevyOutcome", "replaced"])
+        XCTAssertTrue(element("approval.card.18").waitForExistence(timeout: 10))
+        tapShown("Lift L1 tempo")
+        waitForLabel("approval.status.18", containing: "This card was replaced by a newer one.")
+        XCTAssertTrue(element("approval.card.20").waitForExistence(timeout: 8), "the newer card never showed")
+        XCTAssertEqual(probeValue("cardcalls"), "choose:18", "sent once, never resent")
+    }
+
+    // At the largest text the before and after takes under half the page, so swiping beside it
+    // reaches Approve and Skip (review S1)
+    func testApproveIsReachableAtTheLargestText() {
+        launch(screen: "approvals", extra: ["-novaFixturesHevy", "15",
+                                            "-UIPreferredContentSizeCategoryName",
+                                            "UICTContentSizeCategoryAccessibilityXXXL"])
+        let diff = element("approval.diff.15")
+        XCTAssertTrue(diff.waitForExistence(timeout: 10), "no before and after")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThanOrEqual(diff.frame.height, app.frame.height * 0.5,
+                                 "the listing is taller than half the page: \(diff.frame)")
+        var tries = 0
+        while shown("Approve") == nil, tries < 12 {
+            // Start each swipe beside the listing, never on it (nested scrolls do not chain)
+            let frame = diff.exists ? diff.frame : .zero
+            let candidates: [CGFloat] = [0.8, 0.3, 0.6, 0.9]
+            let y = candidates.first { fraction in
+                let point = app.frame.minY + app.frame.height * fraction
+                return !(point >= frame.minY - 10 && point <= frame.maxY + 10)
+            } ?? 0.9
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+            let travel = -min(app.frame.height * 0.25, app.frame.height * y - 60)
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: travel)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.6)
+            tries += 1
+        }
+        XCTAssertNotNil(shown("Approve"), "Approve was never reached by swiping beside the listing")
+        XCTAssertNotNil(shown("Skip"), "Skip was never reached")
+        tapShown("Approve")
+        waitForLabel("approval.status.15", containing: "Updated Routine A and Routine B.")
+    }
+
+    // MARK: Lock screen (review B1)
+
+    // Signed in through the fixtures' lock screen, which is where -novaPushRoutes delivers its taps
+    private func launchWithPushes(_ extra: [String]) {
+        app = XCUIApplication()
+        app.launchArguments = ["-novaFixtures", "-novaUnlock", "-novaFakeTalk", "-novaTalkProbe",
+                               "-novaUnlockFaceID", "match", "-novaUnlockDelay", "0.5"] + extra
+        app.launch()
+        XCTAssertTrue(probe.waitForExistence(timeout: 15), "Home never came up")
+    }
+
+    // An Approve on an old category push (MILES_APPROVAL, before backend 1808c65) about a Hevy
+    // card: read first, never approved, opened in Approvals with its whole before and after
+    func testLockScreenApproveOnAHevyCardOpensItInstead() {
+        launchWithPushes(["-novaFixturesHevy", "15", "-novaPushRoutes", "button:15:approve@1"])
+        XCTAssertTrue(element("approval.diff.15").waitForExistence(timeout: 12),
+                      "the card did not open with its before and after. Probe: \(probe.label)")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(probeValue("cardcalls"), "", "a Hevy card was approved from the lock screen")
+        XCTAssertNotNil(shown("Approve"), "the card should still be waiting on him")
+    }
+
+    func testLockScreenApproveOnACoachNoteOpensItInstead() {
+        launchWithPushes(["-novaFixturesHevy", "17", "-novaPushRoutes", "button:17:approve@1"])
+        XCTAssertTrue(element("approval.why.17").waitForExistence(timeout: 12), "the note did not open")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(probeValue("cardcalls"), "", "a coach note was finished from the lock screen")
+    }
+
+    // A tap on a MILES_REVIEW push (the new category, no buttons) opens the card
+    func testAReviewPushTapOpensTheCard() {
+        launchWithPushes(["-novaFixturesHevy", "16", "-novaPushRoutes", "tap:16:review@1"])
+        XCTAssertTrue(element("approval.diff.16").waitForExistence(timeout: 12), "the card did not open")
+        XCTAssertEqual(probeValue("cardcalls"), "")
+    }
+
+    // A request the phone cannot read is not approved blind either: Approvals opens
+    func testLockScreenApproveOnAnUnreadableRequestOpensApprovals() {
+        launchWithPushes(["-novaPushRoutes", "button:99:approve@1"])
+        let sheet = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Waiting on you'")).firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 12), "Approvals did not open")
+        XCTAssertEqual(probeValue("calls"), "0", "something was sent")
+    }
+
+    // A Mac request still approves from the lock screen, after the read
+    func testLockScreenApproveOnAMacRequestStillApproves() {
+        launchWithPushes(["-novaPushRoutes", "button:13:approve@1"])
+        waitFor(self.probeValue("calls") == "1", timeout: 12, "the Mac request was not approved: \(probe.label)")
     }
 
     func testReminderReviewNeverHoldsACard() {
