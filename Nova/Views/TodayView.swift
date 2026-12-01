@@ -84,10 +84,12 @@ struct TodayView: View {
                 }
                 .novaMessageBar {
                     VStack(spacing: Theme.Space.gap) {
+                        messageCard
                         undoToast
                         PillButton("Add a task", kind: .secondary) { showingNew = true }
                     }
                     .animation(animation, value: tasks.toast)
+                    .animation(animation, value: tasks.message)
                 }
                 #if DEBUG
                 .task {
@@ -104,6 +106,15 @@ struct TodayView: View {
         }
         .sheet(item: $repeatTask) { task in
             RepeatSheet(task: task) { patch in await tasks.editRepeat(task, patch) }
+        }
+        // VoiceOver hears the toast and any new message, wherever its focus is
+        .onChange(of: tasks.toast.offer?.token) { _, token in
+            guard token != nil, let offer = tasks.toast.offer else { return }
+            TodayAnnouncer.say("\(offer.text). Undo available for five seconds.")
+        }
+        .onChange(of: tasks.message) { _, message in
+            guard let message else { return }
+            TodayAnnouncer.say(message)
         }
         .sheet(item: $editing) { event in
             EventEditor(event: event) { result in
@@ -269,29 +280,9 @@ struct TodayView: View {
         .padding(.top, Theme.Space.gap)
         .todayRow()
 
-        if tasks.refreshFailed {
+        // A failed refresh whose reason is already pinned in the bottom bar is not said twice
+        if tasks.refreshFailed && tasks.message == nil {
             NoticeLine(text: "Could not refresh").todayRow()
-        }
-        if let message = tasks.message {
-            Button { tasks.dismissMessage() } label: {
-                Group {
-                    if tasks.messageIsWarning {
-                        NoticeLine(text: message)
-                    } else {
-                        // The Pi's own sentence after an undo: news, not a failure
-                        Text(message)
-                            .novaCaption()
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .frame(minHeight: Theme.Size.minTouch)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Dismisses this message")
-            .todayRow()
         }
 
         switch day {
@@ -485,20 +476,72 @@ struct TodayView: View {
             .padding(.leading, Theme.Space.cardPadding)
             .padding(.trailing, Theme.Space.gap / 2)
             .padding(.vertical, 2)
-            .background(Theme.surfaceRaised,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
-                    .strokeBorder(Theme.border, lineWidth: Theme.Size.hairline)
-            }
+            .todayBarCard()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today.undo")
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
+
+    // What the last task action said: a failure (the day changed, a track moved on, the Pi's
+    // reason) with the warning symbol, or the Pi's sentence after an undo. Pinned in the bottom
+    // bar, so it is on screen however far down the row that caused it was. A tap dismisses it.
+    @ViewBuilder
+    private var messageCard: some View {
+        if let message = tasks.message {
+            Button { tasks.dismissMessage() } label: {
+                Group {
+                    if tasks.messageIsWarning {
+                        NoticeLine(text: message)
+                    } else {
+                        // The Pi's own sentence after an undo: news, not a failure
+                        Text(message)
+                            .novaCaption()
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, Theme.Space.cardPadding)
+                .padding(.vertical, Theme.Space.gap / 2)
+                .frame(minHeight: Theme.Size.minTouch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .todayBarCard()
+            .accessibilityHint("Dismisses this message")
+            .accessibilityIdentifier("today.message")
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+// VoiceOver announcements from Today. Debug builds also hand each one to the UI test fake.
+enum TodayAnnouncer {
+    #if DEBUG
+    static var heard: (String) -> Void = { _ in }
+    #endif
+
+    static func say(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
+        #if DEBUG
+        heard(text)
+        #endif
+    }
 }
 
 private extension View {
+    // The solid card the message and the undo toast sit on in the bottom bar, like the pinned
+    // approval card, so nothing reads through them
+    func todayBarCard() -> some View {
+        background(Theme.surfaceRaised,
+                   in: RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
+                    .strokeBorder(Theme.border, lineWidth: Theme.Size.hairline)
+            }
+    }
+
     // A List row with no chrome: clear, no separator, the screen margins and 6 points above and
     // below, which makes the 12 point gap between blocks. Tight rows (tasks) have none.
     func todayRow(tight: Bool = false) -> some View {
@@ -618,6 +661,7 @@ private struct TaskLine: View {
     let onRepeat: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var editing = false
     @State private var draft = ""
@@ -822,7 +866,9 @@ private struct TaskLine: View {
         }
         .novaCaption()
         .foregroundStyle(color)
-        .lineLimit(1)
+        // One line, until the accessibility sizes, where a long badge wraps instead of truncating
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+        .multilineTextAlignment(.leading)
     }
 
     private var circle: some View {

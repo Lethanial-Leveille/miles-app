@@ -29,17 +29,35 @@ final class TodayTasksUITests: XCTestCase {
     private var editors: XCUIElementQuery { app.textFields.matching(identifier: "Title") }
     private var toast: XCUIElement { app.otherElements["today.undo"] }
 
-    // The list is lazy: scroll until the row's title exists and is clear of the bottom bar
+    // The list is lazy: scroll until the row's title exists and sits between Today's glass header
+    // (with the week strip) and the bottom bar, so a tap reaches the row and not the header
     @discardableResult
     private func title(_ name: String) -> XCUIElement {
         let element = app.buttons[name]
+        let top = app.frame.minY + app.frame.height * 0.3
+        let bottom = app.frame.maxY - 160
         var tries = 0
-        while !(element.exists && element.frame.maxY < app.frame.maxY - 160) && tries < 6 {
-            app.swipeUp()
+        while tries < 8 {
+            if !element.exists {
+                app.swipeUp()
+            } else if element.frame.minY < top {
+                drag(by: top - element.frame.minY + 60)
+            } else if element.frame.maxY > bottom {
+                drag(by: bottom - element.frame.maxY - 60)
+            } else {
+                break
+            }
             tries += 1
             Thread.sleep(forTimeInterval: 1.0)
         }
         return element
+    }
+
+    // A slow drag of the list by dy points (positive moves the content down), with no fling
+    private func drag(by dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     private func replaceEditorText(with text: String) {
@@ -120,6 +138,47 @@ final class TodayTasksUITests: XCTestCase {
         app.buttons["Undo"].tap()
         waitForLog("complete 4\nundo 501")
         XCTAssertTrue(app.buttons["Complete Call the bank"].waitForExistence(timeout: 5), "undo did not reopen it")
+    }
+
+    // MARK: Failures and VoiceOver
+
+    private var announced: String {
+        let element = app.staticTexts["fake.announce"]
+        return element.exists ? element.label : ""
+    }
+
+    private func waitForAnnouncement(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(5)
+        while !announced.contains(text) && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(announced.contains(text), "not announced: \(text); heard: \(announced)", file: file, line: line)
+    }
+
+    // The fake refuses Journal's finish (the last row) as a 409 day_changed. Its notice must be on
+    // screen while the list is still scrolled down to Journal, not up in the Tasks section.
+    func testAFailureFarDownTheListShowsOnScreen() throws {
+        title("Journal")
+        app.buttons["Complete Journal"].tap()
+        waitForLog("complete 22")
+
+        let notice = app.buttons["today.message"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "no notice after the refused finish")
+        XCTAssertEqual(notice.label, "The day changed at 4 a.m. Nothing was changed.")
+        XCTAssertTrue(notice.isHittable, "the notice is not on screen")
+        XCTAssertTrue(app.frame.contains(notice.frame), "the notice is outside the screen: \(notice.frame)")
+        XCTAssertLessThan(notice.frame.maxY, app.buttons["Add a task"].frame.minY + 1, "the notice is not above Add a task")
+        // The list did not move: the row that caused it is still where it was
+        XCTAssertTrue(app.buttons["Journal"].isHittable, "the list scrolled away from Journal")
+        waitForAnnouncement("The day changed at 4 a.m. Nothing was changed.")
+
+        notice.tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5), "a tap did not dismiss the notice")
+        XCTAssertEqual(log, "complete 22", "the refused write was tried again")
+    }
+
+    func testTheUndoToastIsAnnouncedWithUndo() throws {
+        swipeToDelete("Call the bank")
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "no undo toast")
+        waitForAnnouncement("Deleted Call the bank. Undo available for five seconds.")
     }
 
     // MARK: Repeat

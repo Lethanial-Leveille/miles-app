@@ -8,6 +8,8 @@ import Combine
 final class FakeTasksBackend: ObservableObject {
     // One line per write Today sent, shown in the tiny "fake.log" label for the UI test
     @Published private(set) var log: [String] = []
+    // Every VoiceOver announcement Today made, shown in the "fake.announce" label
+    @Published private(set) var announced: [String] = []
     private var tasks: [NovaTask]
     private var backlog: [NovaTask] = []
     private let day = "2026-11-29"
@@ -40,6 +42,8 @@ final class FakeTasksBackend: ObservableObject {
         backlog = [task(6, "Order paper")]
         // A tap on a link records the address instead of leaving the app
         TaskLinkButton.open = { [weak self] url in self?.log.append("open \(url.absoluteString)") }
+        // What VoiceOver would have announced, for the UI tests
+        TodayAnnouncer.heard = { [weak self] text in self?.announced.append(text) }
         // The add sheet writes here instead of to the network
         NewTaskSheet.create = { [weak self] title, choice, place, due in
             self?.create(title: title, choice: choice, place: place, due: due)
@@ -102,6 +106,9 @@ final class FakeTasksBackend: ObservableObject {
             fetchOverview: { [self] in overview() },
             applyAction: { [self] action in
                 log.append("\(action.kind.rawValue) \(action.taskID)")
+                // Journal, the last row, is refused as if the Pi's day had turned over, so a test
+                // can see a failure from far down the list
+                if action.taskID == 22 && action.kind == .complete { throw APIError.dayChanged }
                 guard let index = tasks.firstIndex(where: { $0.id == action.taskID }) else {
                     return TaskActionResponse(task: tasks[0], changeId: nil)
                 }
@@ -178,6 +185,12 @@ struct UITestTasksHarness: View {
                 .layoutPriority(1)
                 .accessibilityIdentifier("fake.log")
                 .accessibilityLabel(backend.log.joined(separator: "\n"))
+            Text(backend.announced.joined(separator: "\n"))
+                .font(.system(size: 8))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+                .accessibilityIdentifier("fake.announce")
+                .accessibilityLabel(backend.announced.joined(separator: "\n"))
         }
         .background(Theme.background)
     }

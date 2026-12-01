@@ -474,7 +474,39 @@ sentence is a button, since a tap dismisses it, not static text; fixed in the te
 with the badge and link, a track's note, the undo toast, a title being edited (the simulator's
 hardware keyboard hides the soft one), the repeat sheet and the add sheet's days.
 
+**Review fixes (Nov 30, after the Claude review of Today parity: no blockers, two should fix).**
+- What a task action says (409 `day_changed`, `assignment_changed`, any refusal, the Pi's sentence
+  after an undo) was a List row in the Tasks section, so after an action far down the list it showed
+  above rows scrolled out of view. It is now pinned in the bottom bar, above the undo toast and Add a
+  task, on the same solid card as the toast, warning symbol kept, never red; a tap dismisses it.
+- VoiceOver announces the undo toast ("Deleted X. Undo available for five seconds.") and every new
+  message, through `TodayAnnouncer` (debug builds also hand each to the UI test fake).
+- Badges and the link label keep one line until the accessibility sizes, where they wrap instead of
+  truncating (the link's capsule becomes a rounded card when it wraps).
+- A failed refresh no longer says it twice: "Could not refresh" shows in the Tasks section only when no
+  message is pinned (the pinned message already carries the reason).
+- The fake refuses Journal's finish (the last row) as a 409 `day_changed`. New UI tests:
+  `testAFailureFarDownTheListShowsOnScreen` (the notice is on screen, hittable, above Add a task, while
+  the list stays scrolled down at Journal; it is announced; a tap dismisses it; nothing is retried) and
+  `testTheUndoToastIsAnnouncedWithUndo`. `TodayTasksUITests` now has 13.
+- Proof after the fixes: 14 of 14 checks pass; Debug and Release build with no warnings and Release has
+  no fixture or fake strings (`TodayAnnouncer.heard` is debug only); `TodayTasksUITests` 13 of 13;
+  full NovaUITests: run C 63 executed, 2 failed (below), then after the test fix run D 63 executed,
+  62 passed, 0 failed, 1 skipped (the screenshot driver). Screenshots retaken at both sizes (the
+  pinned message shows in `today-editing`).
+- Run C failures. `TasksTapToEditUITests.testTapRow6TrackWithLinkShowsNoteOnRow6Only` then failed 2 of
+  3 alone. Cause found in the failure's hierarchy: the scroll helper only kept a row clear of the
+  bottom bar, and the new 14 point announcement label in the fake shifted where one swipe lands, so
+  "Listen to Show B" sat at y 125 to 169, under the glass header and week strip (which end near y 200),
+  and the tap went to the header. Fixed in both Today test files: the helper now places the row
+  between the header and the bottom bar with slow drags (no fling). It then passed 3 of 3 alone and in
+  both full classes (23 of 23). What the tests check is unchanged. `UnlockUITests.
+  testASessionLostMidUnlockBringsBackAUsableLockScreen` (piece 5, nothing here touches it) failed once
+  and passed 3 of 3 on rerun and in run D: a flake, cause not found.
+
 **Known limits.**
+- No screenshot shows a pinned failure with its warning symbol (the fixtures cannot refuse one task
+  without refusing all); the UI test checks it on the fake.
 - While a row waits on the Pi its badges are replaced by "Sending" (as Today did before), so the repeat
   badge cannot be tapped then; its link stays.
 - An edit left open (no Return, no cross) stays open while you scroll, as on main.

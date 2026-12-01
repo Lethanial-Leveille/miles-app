@@ -20,15 +20,25 @@ struct TaskLinkButton: View {
                     Image(systemName: link.kind == "app" ? "book" : "play.circle")
                         .fontWeight(Theme.Icon.weight)
                         .accessibilityHidden(true)
+                    // One line until the accessibility sizes, where a long label wraps instead
                     Text(link.label)
-                        .lineLimit(1)
-                        .minimumScaleFactor(Theme.Pill.titleMinScale)
+                        .lineLimit(wraps ? nil : 1)
+                        .minimumScaleFactor(wraps ? 1 : Theme.Pill.titleMinScale)
+                        .multilineTextAlignment(.leading)
                 }
                 .novaText(Theme.TypeSize.caption, weight: .medium)
                 .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .overlay(Capsule().stroke(Theme.border, lineWidth: Theme.Size.hairline))
+                // A capsule on one line; a rounded card once the label wraps
+                .overlay {
+                    if wraps {
+                        RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
+                            .stroke(Theme.border, lineWidth: Theme.Size.hairline)
+                    } else {
+                        Capsule().stroke(Theme.border, lineWidth: Theme.Size.hairline)
+                    }
+                }
                 // The button is 44pt tall with room around the capsule, so a thumb near it
                 // reaches it and never the title above
                 .padding(.horizontal, 8)
@@ -41,7 +51,10 @@ struct TaskLinkButton: View {
             Text(link.label)
                 .novaCaption()
                 .foregroundStyle(Theme.textMuted)
-                .lineLimit(1)
+                .lineLimit(wraps ? nil : 1)
         }
     }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var wraps: Bool { typeSize.isAccessibilitySize }
 }
