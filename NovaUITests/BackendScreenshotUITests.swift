@@ -84,6 +84,12 @@ final class BackendScreenshotUITests: XCTestCase {
             try save("today-resume-refused")
         }
 
+        // A group pause: once, as Workouts, with its items and one Resume (review S2)
+        launch(["-novaFixturesBackend", "-novaFixturesGroupPause", "-novaFixturesNoApprovals",
+                "-novaStartScreen", "today"])
+        bringUp(element("today.paused.pause.54"))
+        try save("today-paused-group")
+
         // Approvals: an edit he asked for, a coach raise, a coach note and the swap
         launch(["-novaFixturesHevy", "15,16,17,18", "-novaStartScreen", "approvals"])
         try save("approvals-hevy-edit")
