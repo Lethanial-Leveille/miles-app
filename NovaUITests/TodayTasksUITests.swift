@@ -12,6 +12,9 @@ final class TodayTasksUITests: XCTestCase {
         app.launchArguments = ["-NovaUITestTasks"]
         app.launch()
         XCTAssertTrue(app.buttons["Call the bank"].waitForExistence(timeout: 10), app.debugDescription)
+        // Today is still settling right after launch: a swipe or tap 0.2 s after the first row
+        // appeared was synthesized and lost (twice on a loaded Mac, Nov 30)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private var log: String {
@@ -214,9 +217,6 @@ final class TodayTasksUITests: XCTestCase {
     }
 
     func testATrackRowsRepeatSheetCannotStopIt() throws {
-        // Right after launch the list is still settling: a tap 0.2 s after the first row appeared
-        // once reached the badge (the tap was synthesized) and opened nothing
-        Thread.sleep(forTimeInterval: 1)
         app.buttons.matching(NSPredicate(format: "label == 'Repeats Daily. Change'")).element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Repeat"].waitForExistence(timeout: 5), "no repeat sheet")
         XCTAssertFalse(app.buttons["Stop repeating"].exists, "a track's sheet offered Stop repeating")

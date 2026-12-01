@@ -69,10 +69,18 @@ final class ApprovalsUITests: XCTestCase {
             .allElementsBoundByIndex.first { $0.isHittable }
     }
 
+    // Taps the button once it has held still for 0.6 s: a tap synthesized while the card was still
+    // fading in, or the screen still being pushed, was lost now and then (the status never came)
     private func tapShown(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let end = Date().addingTimeInterval(8)
+        let end = Date().addingTimeInterval(10)
+        var last: CGRect?
+        var stillSince = Date()
         while Date() < end {
-            if let button = shown(label) { button.tap(); return }
+            if let button = shown(label) {
+                let frame = button.frame
+                if frame != last { last = frame; stillSince = Date() }
+                if Date().timeIntervalSince(stillSince) >= 0.6 { button.tap(); return }
+            }
             Thread.sleep(forTimeInterval: 0.1)
         }
         XCTFail("no \(label) button to tap", file: file, line: line)
