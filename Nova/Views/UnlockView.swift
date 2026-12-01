@@ -20,8 +20,6 @@ struct UnlockGate: View {
     // The controls follow the login a moment later, in their own fade; the stage and Home swap
     // in the same frame, with no animation, so the bar never moves
     @State private var controlsShown = false
-    // Counts the times the app was locked again, for the controls' identity
-    @State private var locks = 0
 
     var body: some View {
         ZStack {
@@ -40,7 +38,7 @@ struct UnlockGate: View {
                     // A fresh set of controls for every lock: a login that went through leaves
                     // them busy ("Unlocking"), and a session lost before they had gone (a 401, or
                     // the token found expired on return) must not bring that back disabled
-                    .id(locks)
+                    .id(authManager.locks)
                     .transition(.opacity)
                     // A view on its way out of a ZStack is drawn under the others unless it
                     // keeps its place
@@ -52,7 +50,6 @@ struct UnlockGate: View {
         // Shown on the lock screen at once; hidden at once on a launch already signed in, and by
         // Home's unlock otherwise
         .onChange(of: authManager.isAuthenticated, initial: true) { old, signedIn in
-            if !signedIn && old != signedIn { locks += 1 }
             if !signedIn || old == signedIn { controlsShown = !signedIn }
         }
         #if DEBUG

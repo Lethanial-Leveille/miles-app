@@ -23,6 +23,9 @@ final class TalkRulesUITests: XCTestCase {
         app.launchArguments = args + extra
         app.launch()
         XCTAssertTrue(probe.waitForExistence(timeout: 15), app.debugDescription)
+        // Home's first layout can still hold the main thread when the probe appears (piece 5); a
+        // tap 1.2 s after it on a slow launch (11 s) was lost and T8 never saw Listening (Nov 30)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     // MARK: The probe

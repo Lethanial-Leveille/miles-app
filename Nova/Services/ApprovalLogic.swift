@@ -51,6 +51,9 @@ enum ApprovalLogic {
         enum Kind: Equatable { case approved, skipped, answered, expired, failed }
         var kind: Kind
         var line: String
+        // A Hevy card a newer one replaced: the waiting list is read again for the new card. A
+        // flag, not the words, so a wording change cannot stop the refresh (review N2).
+        var replaced = false
     }
 
     // What the phone can tell about a call that did not succeed. Neither is believed on its own:
@@ -61,6 +64,32 @@ enum ApprovalLogic {
         // No answer, a dropped connection, a timeout (408), too many requests (429), a reply the
         // app could not read
         case unknown
+        // A Hevy card's approve or skip answered 410: the Pi wrote nothing. Either the card's time
+        // ran out, or a newer card replaced it (a second edit in the same turn expires the shown
+        // card early, backend 40891d8).
+        case gone
+    }
+
+    static let cardReplacedLine = "This card was replaced by a newer one."
+
+    // A 410 on a Hevy card, from the card as the Pi now has it (or as it was shown, when the read
+    // back failed): before its own expiry it can only have been replaced, so it says so and the
+    // list is read again for the new card; after it, it expired. Either way nothing was written,
+    // and it is said with the warning symbol.
+    // The phone's clock can run behind the Pi's: within this margin of its expiry a 410 reads as
+    // expired, not replaced (review N3)
+    static let expiryMargin: TimeInterval = 120
+
+    static func goneState(_ a: Approval, now: Date) -> CardState {
+        if let expires = a.expiresDate, expires <= now.addingTimeInterval(expiryMargin) {
+            return .settled(Settled(kind: .expired, line: cardExpiredLine))
+        }
+        return .settled(Settled(kind: .expired, line: cardReplacedLine, replaced: true))
+    }
+
+    // Whether a settled card should make the waiting list be read again (a replacement is waiting)
+    static func isReplaced(_ state: CardState) -> Bool {
+        state.settled?.replaced == true
     }
 
     // Which status codes are the Pi refusing, and which are "no real answer". 408 and 429 say
@@ -82,6 +111,8 @@ enum ApprovalLogic {
     // The call went through. Settle to what the Pi returned (a choose route answers with the
     // request as it now stands), never to what he tapped.
     static func accepted(_ decision: ApprovalDecision, returned: Approval?) -> CardState {
+        // A Hevy card or coach note answers with what the Pi did, result sentence and all
+        if let returned, returned.isPiCard { return cardSettled(returned) }
         if case .choose(let choice) = decision, let returned {
             return settledState(decision, from: returned, choice: choice)
         }
@@ -99,13 +130,51 @@ enum ApprovalLogic {
     // wins: a request it no longer has pending settles to its status, whatever the call said. One
     // it still has pending did not land: refused calls roll back with the Pi's words, unknown
     // ones with ours. No read at all is "not sure".
-    static func afterFailure(_ decision: ApprovalDecision, _ failure: Failure, read: Approval?) -> CardState {
+    // A 410 on a Hevy card is the one answer believed without a read: the Pi wrote nothing, so the
+    // card says replaced or expired (from the read, else from the card as shown).
+    static func afterFailure(_ decision: ApprovalDecision, _ failure: Failure, read: Approval?,
+                             shown: Approval? = nil, now: Date = Date()) -> CardState {
+        if failure == .gone, let card = read ?? shown { return goneState(card, now: now) }
         guard let read else { return .unsure }
         if read.status == "pending" {
             if case .refused(let message) = failure, !message.isEmpty { return .rejected(message) }
             return .rejected(stillWaitingLine)
         }
+        if read.isPiCard { return cardSettled(read) }
         return settledState(decision, from: read, choice: nil)
+    }
+
+    // A Hevy card or coach note as the Pi now has it. The Pi applies the card before it answers,
+    // so done and failed carry the sentence to show ("Updated Lift L1. Refresh routines in the
+    // Hevy app.", "Your routine changed in Hevy since this was proposed. Nothing was changed. I
+    // can propose it again.", or the per routine report); a failure keeps the Pi's own words,
+    // with the warning symbol, never "Failed:" in front of them.
+    static let cardAppliedLine = "Done. Refresh routines in the Hevy app."
+    static let cardApplyingLine = "Approved. The Pi is applying it in Hevy."
+    static let cardExpiredLine = "Nothing was changed. That card expired."
+    static let noteDoneLine = "Noted."
+
+    static func cardSettled(_ a: Approval) -> CardState {
+        let said = a.result.flatMap { line -> String? in
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A note's OK is stored as "ok", which is not a sentence
+            return trimmed.isEmpty || trimmed.lowercased() == "ok" ? nil : trimmed
+        }
+        switch a.status {
+        case "done":
+            if a.isCoachNote { return .settled(Settled(kind: .approved, line: said ?? noteDoneLine)) }
+            return .settled(Settled(kind: .approved, line: said ?? cardAppliedLine))
+        case "failed":
+            return .settled(Settled(kind: .failed, line: said ?? "Hevy didn't take the change. Check the routine in the Hevy app."))
+        case "skipped":
+            return .settled(Settled(kind: .skipped, line: a.isCoachNote ? "Skipped." : "Skipped. Nothing was changed in Hevy."))
+        case "expired":
+            return .settled(Settled(kind: .expired, line: cardExpiredLine))
+        default:
+            // Approved or claimed: the Pi stopped between the tap and the apply, and its timer
+            // applies it next. Earlier reads it again for the result.
+            return .settled(Settled(kind: .approved, line: cardApplyingLine))
+        }
     }
 
     // After a read back with no failure to speak of: the same, in our own words
@@ -241,7 +310,8 @@ enum ApprovalLogic {
 
     // MARK: Reading a request
 
-    // Which requests the review screen holds: pending texts to a chat. Never an Evallo change.
+    // Which requests the review screen holds: pending texts to a chat. Never an Evallo change, a
+    // Hevy card or a coach note.
     static func isReviewable(_ a: Approval) -> Bool { a.isPending && a.isText }
 
     // Two or more waiting texts become one "Review drafts" card; a single one stays a normal card
@@ -288,6 +358,7 @@ enum ApprovalLogic {
 
     // The status line under it: the Mac's own result when it has one
     static func earlierLine(_ a: Approval) -> String {
+        if a.isPiCard, a.status != "pending", let settled = cardSettled(a).settled { return settled.line }
         if let result = a.result, !result.isEmpty { return result }
         switch a.status {
         case "done": return "Done"

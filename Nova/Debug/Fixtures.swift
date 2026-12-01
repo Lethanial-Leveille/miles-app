@@ -85,7 +85,9 @@ enum DebugLaunch {
 // -novaUnlockLoseSession 0.3   the session is lost that long after the first login (a 401 mid unlock)
 // -novaPushRoutes "approval:13@0,session:3@6"
 //                              push taps delivered that many seconds after launch, before or after
-//                              the unlock (approval:<id>, approvals, session:<id>, sessions)
+//                              the unlock (approval:<id>, approvals, session:<id>, sessions; and
+//                              button:<id>:approve|skip[:review] or tap:<id>:review, a lock
+//                              screen button or tap run through PushService.handle)
 // The password that opens the fixtures is the one below; any other is refused as incorrect.
 // Nothing here reads or writes the Keychain or reaches the network.
 enum FixtureUnlock {
@@ -127,18 +129,41 @@ enum FixtureUnlock {
         let launched = Date()
         for item in spec.split(separator: ",") {
             let parts = item.split(separator: "@").map(String.init)
-            guard let route = route(parts[0]) else { continue }
+            guard route(parts[0]) != nil || button(parts[0]) != nil else { continue }
             let at = parts.count > 1 ? Double(parts[1]) ?? 0 : 0
             let wait = launched.addingTimeInterval(at).timeIntervalSinceNow
             if wait > 0 {
                 do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             }
             NSLog("[NovaFixtures] push tap delivered: \(parts[0])")
-            PushRouter.shared.deliver(route)
+            if let input = button(parts[0]) {
+                await PushService.handle(input)
+            } else if let route = route(parts[0]) {
+                PushRouter.shared.deliver(route)
+            }
         }
     }
 
+    // "button:15:approve" is a lock screen Approve (or skip) on an approval push of the old
+    // category, MILES_APPROVAL; "button:15:approve:review" the same on MILES_REVIEW; "tap:15:review"
+    // a plain tap on a MILES_REVIEW push. All go through PushService.handle, as a real tap does.
+    private static func button(_ text: String) -> PushInput? {
+        let parts = text.split(separator: ":").map(String.init)
+        guard parts.count >= 3, ["button", "tap"].contains(parts[0]), let id = Int(parts[1]) else { return nil }
+        let review = parts.count > 3 ? parts[3] == "review" : parts[2] == "review"
+        let action: String
+        switch (parts[0], parts[2]) {
+        case ("button", "approve"): action = PushIDs.approveAction
+        case ("button", "skip"): action = PushIDs.skipAction
+        default: action = PushIDs.defaultAction
+        }
+        return PushInput(userInfo: ["kind": "approval", "approval_id": id],
+                         category: review ? PushIDs.reviewCategory : PushIDs.approvalCategory,
+                         actionID: action, threadID: "", title: "Approve?", body: "A made up request")
+    }
+
     private static func route(_ text: String) -> PushRoute? {
+        if text.hasPrefix("button:") || text.hasPrefix("tap:") { return nil }
         let parts = text.split(separator: ":").map(String.init)
         let id = parts.count > 1 ? Int(parts[1]) : nil
         switch parts[0] {
@@ -355,6 +380,25 @@ nonisolated enum FixtureData {
         }
 
         let parts = path.split(separator: "/").map(String.init)
+        // The pause, schedules and coach backend (FixturesBackend.swift)
+        if method == "POST", parts.count == 3, parts[0] == "pauses", parts[2] == "resume", let id = Int(parts[1]) {
+            let (status, object) = BackendFixtures.resume(pause: id)
+            return json(object, status: status)
+        }
+        if parts.count >= 2, parts[0] == "approvals", let id = Int(parts[1]), BackendFixtures.handles(id) {
+            guard let (status, object) = BackendFixtures.approvalRoute(method: method, id: id,
+                                                                      action: parts.count > 2 ? parts[2] : nil,
+                                                                      body: body) else { return nil }
+            return json(object, status: status)
+        }
+        if method == "POST", parts.count == 3, parts[0] == "tasks", let id = Int(parts[1]),
+           let (status, object) = BackendFixtures.taskAction(id: id, action: parts[2]) {
+            return json(object, status: status)
+        }
+        if method == "POST", parts.count == 4, parts[0] == "tasks", parts[1] == "changes", let id = Int(parts[2]),
+           let (status, object) = BackendFixtures.undo(change: id) {
+            return json(object, status: status)
+        }
         if parts.count >= 2, parts[0] == "approvals", let id = Int(parts[1]) {
             return approvalRoute(method: method, id: id, action: parts.count > 2 ? parts[2] : nil, body: body)
         }
@@ -561,7 +605,13 @@ nonisolated enum FixtureData {
     // -novaFixturesNoApprovals: nothing waiting, so Talk has no pinned card (the Talk rule tests)
     private static func approvalList() -> [[String: Any]] {
         guard !ProcessInfo.processInfo.arguments.contains("-novaFixturesNoApprovals") else { return [] }
+        // -novaFixturesHevy: the Pi's Hevy cards instead of the Mac's requests
+        if BackendFixtures.hevyIDs != nil { return BackendFixtures.approvals() ?? [] }
+        let extra = BackendFixtures.approvals() ?? []
         lock.lock(); defer { lock.unlock() }
+        if !extra.isEmpty {
+            return approvalSeeds.filter { (approvalStatus[$0] ?? "pending") == "pending" }.map(approvalObject) + extra
+        }
         return approvalSeeds.filter { (approvalStatus[$0] ?? "pending") == "pending" }.map(approvalObject)
     }
 
@@ -874,7 +924,9 @@ nonisolated enum FixtureData {
                 taskObject(id: $0.id, title: $0.title, done: false)
             }
         }
-        return ["today": plainDay(Date()), "days": days, "backlog": backlog]
+        var overview: [String: Any] = ["today": plainDay(Date()), "days": days, "backlog": backlog]
+        if !empty { BackendFixtures.extendOverview(&overview) }
+        return overview
     }
 
     // MARK: Calendar

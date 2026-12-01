@@ -19,6 +19,7 @@ struct TodayView: View {
     @EnvironmentObject private var schedule: ScheduleStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.approvalNav) private var approvalNav
 
     @State private var selected: Int
     @State private var showingNew = false
@@ -59,6 +60,7 @@ struct TodayView: View {
                     scheduleRows
                     tasksRows
                     backlogRows
+                    pausedRows
                     Color.clear.frame(height: 1).id("end").todayRow()
                 }
                 .listStyle(.plain)
@@ -115,6 +117,14 @@ struct TodayView: View {
         .onChange(of: tasks.message) { _, message in
             guard let message else { return }
             TodayAnnouncer.say(message)
+        }
+        // A Resume that comes back through a Hevy card: Approvals opens on that card, read through
+        // the shared approval engine (its own refresh), marked as the one to look at
+        .onChange(of: tasks.approvalToOpen) { _, id in
+            guard let id else { return }
+            tasks.approvalOpened()
+            ApprovalRouter.shared.select(id)
+            approvalNav.openApprovals()
         }
         .sheet(item: $editing) { event in
             EventEditor(event: event) { result in
@@ -384,6 +394,33 @@ struct TodayView: View {
         }
     }
 
+    // MARK: Paused
+
+    // Every item under a running pause, at the end of Today, whichever day is chosen (like the
+    // backlog). Hidden when nothing is paused, and from an older backend that sends no list.
+    @ViewBuilder
+    private var pausedRows: some View {
+        if let paused = tasks.overview?.paused, !paused.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel("Paused")
+                Spacer(minLength: Theme.Space.gap)
+                Text("\(PausedGroup.itemCount(paused))")
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+            }
+            .padding(.top, Theme.Space.gap)
+            .todayRow()
+
+            // One row per pause: a group pause once, with its items named under it and one Resume
+            ForEach(PausedGroup.groups(paused)) { group in
+                PausedLine(group: group, isResuming: group.pauseId.map { tasks.resuming.contains($0) } ?? false) {
+                    Task { await tasks.resume(group) }
+                }
+                .todayRow(tight: true)
+            }
+        }
+    }
+
     // MARK: A task row
 
     private func isDone(_ task: NovaTask) -> Bool { heading[task.id] ?? task.isDone }
@@ -393,20 +430,24 @@ struct TodayView: View {
                  isSending: heading[task.id] != nil || tasks.busy.contains(task.id),
                  onToggle: { toggle(task) },
                  onRename: { await tasks.rename(task, to: $0) },
-                 onRepeat: { repeatTask = task })
+                 onRepeat: { repeatTask = task },
+                 onExplainMetric: { tasks.explainMetric() })
         .todayRow(tight: true)
-        // Swipe right finishes or reopens, the same as the circle
+        // Swipe right finishes or reopens, the same as the circle. Never on the steps row, which
+        // checks itself.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            Button {
-                toggle(task)
-            } label: {
-                if isDone(task) {
-                    Label("Reopen", systemImage: "arrow.uturn.backward")
-                } else {
-                    Label("Complete", systemImage: "checkmark")
+            if !task.isMetric {
+                Button {
+                    toggle(task)
+                } label: {
+                    if isDone(task) {
+                        Label("Reopen", systemImage: "arrow.uturn.backward")
+                    } else {
+                        Label("Complete", systemImage: "checkmark")
+                    }
                 }
+                .tint(isDone(task) ? Theme.ring : Theme.accentDim)
             }
-            .tint(isDone(task) ? Theme.ring : Theme.accentDim)
         }
         // Swipe left: Delete (the undo toast is its safety net, so it asks nothing), and Backlog
         // for an open one time task. A track's task is the track's to remove, by voice or chat.
@@ -435,6 +476,7 @@ struct TodayView: View {
     // has answered and the day is reloaded the row shows what the Pi has; a failure puts it back
     // and the warning line above says why. A finish offers Undo.
     private func toggle(_ task: NovaTask) {
+        guard !task.isMetric else { tasks.explainMetric(); return }
         guard let overview = tasks.overview, heading[task.id] == nil, !tasks.busy.contains(task.id) else { return }
         let action = overview.action(for: task)
         withAnimation(animation) { heading[task.id] = !task.isDone }
@@ -510,6 +552,8 @@ struct TodayView: View {
             .buttonStyle(.plain)
             .todayBarCard()
             .accessibilityHint("Dismisses this message")
+            // The warning symbol is hidden from VoiceOver, so a failure says so in its value
+            .accessibilityValue(tasks.messageIsWarning ? "Warning" : "")
             .accessibilityIdentifier("today.message")
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
@@ -659,6 +703,7 @@ private struct TaskLine: View {
     let onToggle: () -> Void
     let onRename: (String) async -> Bool
     let onRepeat: () -> Void
+    var onExplainMetric: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -674,17 +719,36 @@ private struct TaskLine: View {
         // The circle and the title's first line share a baseline, so the circle stays level
         // with the first line at every text size
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Button(action: onToggle) { circleBox }
-                .buttonStyle(.plain)
-                .disabled(isSending)
-                .accessibilityLabel(isDone ? "Reopen \(task.displayTitle)" : "Complete \(task.displayTitle)")
-                .accessibilityValue(isSending ? "Sending" : "")
+            if task.isMetric {
+                // The steps row has no circle and is never ticked by hand: its area says why
+                Button(action: onExplainMetric) { metricBox }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isDone ? "Done, checked from your Oura ring" : "Checks itself from your Oura ring")
+                    .accessibilityHint("Says why there is no circle")
+                    .accessibilityIdentifier("today.metric.\(task.id)")
+            } else {
+                Button(action: onToggle) { circleBox }
+                    .buttonStyle(.plain)
+                    .disabled(isSending)
+                    .accessibilityLabel(isDone ? "Reopen \(task.displayTitle)" : "Complete \(task.displayTitle)")
+                    .accessibilityValue(isSending ? "Sending" : "")
+            }
 
             VStack(alignment: .leading, spacing: 0) {
                 if editing {
                     editor
                 } else {
                     titleLine
+                }
+                // Not a failure: the item stays on the list, so it is said plainly, no symbol
+                if let note = task.placementNote, !note.isEmpty {
+                    Text(note)
+                        .novaCaption()
+                        .foregroundStyle(Theme.textMuted)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("today.placement.\(task.id)")
                 }
                 if showTrackNote {
                     Text("This title comes from its track. Change the track by voice or chat.")
@@ -733,6 +797,23 @@ private struct TaskLine: View {
         .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch, alignment: .leading)
         .contentShape(Rectangle())
         .opacity(isSending ? 0.6 : 1)
+    }
+
+    // The steps row's 44 point area: a walking figure while it counts, a plain check once the
+    // ring reached the target. No circle, so it never reads as something to tick.
+    private var metricBox: some View {
+        ZStack {
+            Text("M")
+                .novaText(Theme.TypeSize.body)
+                .hidden()
+            Image(systemName: isDone ? "checkmark" : "figure.walk")
+                .fontWeight(Theme.Icon.weight)
+                .foregroundStyle(isDone ? Theme.accent : Theme.textMuted)
+                .frame(width: Theme.Rows.taskCircle, height: Theme.Rows.taskCircle)
+                .accessibilityHidden(true)
+        }
+        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     // MARK: The title
@@ -817,7 +898,8 @@ private struct TaskLine: View {
 
     @ViewBuilder
     private var badges: some View {
-        if task.dueDate != nil || task.mustDo || task.hasBlock || task.daily || task.overdue || task.isTrack {
+        if task.dueDate != nil || task.mustDo || task.hasBlock || task.daily || task.overdue || task.isTrack
+            || task.weekCountLine != nil || task.carriedFromLine != nil {
             // Side by side while they fit; at the largest text sizes one under another
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { badgeItems }
@@ -829,6 +911,16 @@ private struct TaskLine: View {
 
     @ViewBuilder
     private var badgeItems: some View {
+        // A per week item's count, and a weekly item kept after its day. Both are absent on an
+        // older backend, and then not drawn.
+        if let count = task.weekCountLine {
+            badge(count, color: Theme.textSecondary)
+                .accessibilityIdentifier("today.weekcount.\(task.id)")
+        }
+        if let from = task.carriedFromLine {
+            badge(from, color: Theme.textSecondary, icon: "arrow.turn.down.right")
+                .accessibilityIdentifier("today.carried.\(task.id)")
+        }
         if let due = task.dueDate {
             badge("Due \(TaskDate.display(due))", color: task.overdue ? Theme.textPrimary : Theme.textMuted)
         } else if task.overdue {
@@ -886,6 +978,62 @@ private struct TaskLine: View {
         }
         .frame(width: Theme.Rows.taskCircle, height: Theme.Rows.taskCircle)
         .accessibilityHidden(true)
+    }
+}
+
+// A paused item: its title, "Paused until Fri Dec 4" (or "Paused" with no end), and Resume, a 44
+// point outline pill. While the Pi answers, Resume reads Resuming and cannot be tapped again. At
+// the largest text sizes the button goes under the words instead of beside them.
+// A group pause (or a track's) is one row: its name ("Workouts"), the items it holds, the day, and
+// one Resume for them all.
+private struct PausedLine: View {
+    let group: PausedGroup
+    let isResuming: Bool
+    let onResume: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Space.gap))
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.title)
+                    .novaText(Theme.TypeSize.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                if let items = group.itemsLine {
+                    Text(items)
+                        .novaCaption()
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Text(group.pausedLine)
+                    .novaCaption()
+                    .foregroundStyle(Theme.textMuted)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            if group.pauseId != nil {
+                PillButton(isResuming ? "Resuming" : "Resume", kind: .secondary, fillsWidth: false, action: onResume)
+                    .disabled(isResuming)
+                    .accessibilityLabel(isResuming ? "Resuming \(group.title)" : "Resume \(group.title)")
+                    .accessibilityHint(group.isGroup ? "Resumes all \(group.items.count)" : "")
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: Theme.Rows.task, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    // One item: today.paused.<task id>; a group: today.paused.pause.<pause id>
+    private var identifier: String {
+        if group.isGroup, let pause = group.pauseId { return "today.paused.pause.\(pause)" }
+        return "today.paused.\(group.items.first?.id ?? 0)"
     }
 }
 

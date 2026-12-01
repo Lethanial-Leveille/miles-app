@@ -69,9 +69,13 @@ enum PushService {
         let no = UNNotificationAction(identifier: PushIDs.noAction, title: "No", options: secured)
         let yesNo = UNNotificationCategory(identifier: PushIDs.yesNoCategory, actions: [yes, no],
                                            intentIdentifiers: [], options: [])
+        // A Hevy or coach card: no buttons at all, so a tap opens it in Approvals with its whole
+        // before and after
+        let review = UNNotificationCategory(identifier: PushIDs.reviewCategory, actions: [],
+                                            intentIdentifiers: [], options: [])
         // iOS replaces the whole set on every call, so every category goes in together.
         UNUserNotificationCenter.current().setNotificationCategories(
-            [approval, status, yesNo, watchdogCategory()])
+            [approval, status, yesNo, review, watchdogCategory()])
     }
 
     // The Mac missed a scheduled job (the 7 PM drafts, the 9 PM summaries). Three answers, each
@@ -101,6 +105,26 @@ enum PushService {
         }
     }
 
+    // A tap on a MILES push, a button or the notification itself: routed (PushRouting, pure), then
+    // carried out. The debug fixtures' -novaPushRoutes "button:..." comes through here too.
+    static func handle(_ input: PushInput) async {
+        PushLog.received(input)
+        let route = PushRouting.route(input)
+        PushLog.chosen(route)
+        switch route {
+        case .watchdog(let id, let decision):
+            await decideWatchdog(alertID: id, decision: decision)
+        case .decide(let id, let decision):
+            await decide(approvalID: id, decision: decision)
+        case .localNote(let text):
+            await confirm(text)
+        case .none:
+            break
+        default:
+            PushRouter.shared.deliver(route)
+        }
+    }
+
     // One tap on one request: approve or skip a text, choose a status or a yes or no, or skip a
     // follow up. The result is shown as a local notification, so he knows whether it went
     // through, and then the request itself is opened in Nova, not the home screen.
@@ -118,8 +142,18 @@ enum PushService {
             var message: String
             switch decision {
             case .approve:
+                // An old category push may be a Hevy card or a coach note (before backend 1808c65
+                // every card came as MILES_APPROVAL). Read it first: a Pi card, or one that cannot
+                // be read, is opened in Approvals instead, never approved unseen.
+                let kind = try? await APIService.fetchApproval(id: approvalID).kind
+                if case .open(let note) = PushRouting.lockScreenApprove(kind: kind) {
+                    await confirm(note)
+                    ApprovalRouter.shared.refresh()
+                    PushRouter.shared.deliver(.openApproval(id: approvalID))
+                    return
+                }
                 try await APIService.decideApproval(id: approvalID, approve: true)
-                message = confirmation(decision)
+                message = PushRouting.approvedLine(kind: kind)
             case .skip:
                 try await APIService.decideApproval(id: approvalID, approve: false)
                 message = confirmation(decision)
@@ -138,7 +172,7 @@ enum PushService {
 
     nonisolated static func confirmation(_ decision: ApprovalDecision) -> String {
         switch decision {
-        case .approve: return "Approved. The Mac will do it now."
+        case .approve: return PushRouting.approvedLine(kind: nil)
         case .skip: return "Skipped. Nothing will be done."
         case .choose("Completed"): return "Completed. The Mac will mark it in Evallo."
         case .choose("Canceled"): return "Canceled. The Mac will cancel it in Evallo and email the family."
@@ -242,21 +276,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let input = PushInput(userInfo: content.userInfo, category: content.categoryIdentifier,
                               actionID: response.actionIdentifier, threadID: content.threadIdentifier,
                               title: content.title, body: content.body)
-        PushLog.received(input)
-        let route = PushRouting.route(input)
-        PushLog.chosen(route)
-        switch route {
-        case .watchdog(let id, let decision):
-            await PushService.decideWatchdog(alertID: id, decision: decision)
-        case .decide(let id, let decision):
-            await PushService.decide(approvalID: id, decision: decision)
-        case .localNote(let text):
-            await PushService.confirm(text)
-        case .none:
-            break
-        default:
-            await MainActor.run { PushRouter.shared.deliver(route) }
-        }
+        await PushService.handle(input)
     }
 
     // iOS stays quiet about a notification that arrives while its app is open, unless told

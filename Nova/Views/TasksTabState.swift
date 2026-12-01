@@ -78,6 +78,11 @@ final class TasksTabState: ObservableObject {
     // the read after the Pi's answer replaces them.
     @Published private(set) var heading: [Int: Bool] = [:]
     @Published private(set) var toast = UndoToastMachine()
+    // Pauses whose Resume the Pi has not answered yet (pause ids)
+    @Published private(set) var resuming: Set<Int> = []
+    // An approval a Resume handed over (Skill A comes back through its Hevy card). Today opens it
+    // in Approvals once and then clears it.
+    @Published private(set) var approvalToOpen: Int?
 
     // Any new message is a problem to say with the warning symbol, except the Pi's sentence
     // after an undo went through, which undo() marks as news
@@ -94,6 +99,7 @@ final class TasksTabState: ObservableObject {
     private let patchTask: (Int, TaskPatch) async throws -> TaskPatchResponse
     private let deleteTask: (Int) async throws -> TaskDeleteResponse
     private let undoChange: (Int) async throws -> TaskUndoResponse
+    private let resumePause: (Int) async throws -> PauseResume
     private let sleep: (Double) async -> Void
 
     static let assignmentChangedMessage = "This changed since the list loaded"
@@ -104,6 +110,7 @@ final class TasksTabState: ObservableObject {
          patchTask: @escaping (Int, TaskPatch) async throws -> TaskPatchResponse = { try await APIService.patchTask(id: $0, $1) },
          deleteTask: @escaping (Int) async throws -> TaskDeleteResponse = APIService.deleteTask(id:),
          undoChange: @escaping (Int) async throws -> TaskUndoResponse = APIService.undoChange(id:),
+         resumePause: @escaping (Int) async throws -> PauseResume = APIService.resumePause(id:),
          sleep: @escaping (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) {
         self.fetchOverview = fetchOverview
         self.applyAction = applyAction
@@ -111,7 +118,51 @@ final class TasksTabState: ObservableObject {
         self.patchTask = patchTask
         self.deleteTask = deleteTask
         self.undoChange = undoChange
+        self.resumePause = resumePause
         self.sleep = sleep
+    }
+
+    // The daily steps row's one sentence: it is never ticked by hand
+    static let metricMessage = "This one checks itself from your Oura ring."
+
+    // A paused item's Resume. The pause ended: the list is read again and Undo is offered. It
+    // comes back through an approval: say so, and Today opens that card in Approvals. A refusal
+    // (404, 409 not_paused, Hevy not answering) is said in words with the warning symbol; the list
+    // is read again either way.
+    // A group pause is one Resume for all its items, and the toast names what really resumed.
+    func resume(_ group: PausedGroup) async {
+        guard let pauseID = group.pauseId, resuming.insert(pauseID).inserted else { return }
+        defer { resuming.remove(pauseID) }
+        dismissMessage()
+        do {
+            switch try await resumePause(pauseID) {
+            case .resumed(let answer, let changeID):
+                offerUndo(changeID, group.resumedLine(answer: answer))
+            case .throughApproval(let id):
+                errorMessage = Self.throughApprovalMessage(group.title)
+                messageIsNews = true
+                approvalToOpen = id
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await load()
+    }
+
+    static func throughApprovalMessage(_ title: String) -> String {
+        "\(title) comes back through a Hevy card. It's in Approvals."
+    }
+
+    // Today has opened the approval a Resume handed over
+    func approvalOpened() {
+        approvalToOpen = nil
+    }
+
+    // A tap on the steps row's circle area: no request, only the sentence, as news
+    func explainMetric() {
+        dismissMessage()
+        errorMessage = Self.metricMessage
+        messageIsNews = true
     }
 
     var message: String? {
@@ -194,6 +245,11 @@ final class TasksTabState: ObservableObject {
             // The track moved on since this row was drawn. Never retried: the reload shows
             // what today asks for now.
             errorMessage = Self.assignmentChangedMessage
+        } catch APIError.metricTask(let sentence) {
+            // The steps row reached the Pi anyway (an older row, a swipe): nothing changed, and
+            // the Pi's sentence is said as it is, the same as a tap on its circle area
+            errorMessage = sentence
+            messageIsNews = true
         } catch {
             errorMessage = error.localizedDescription
         }

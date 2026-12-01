@@ -18,6 +18,8 @@ final class TasksTapToEditUITests: XCTestCase {
         app.launchArguments = ["-NovaUITestTasks"]
         app.launch()
         XCTAssertTrue(app.buttons["Proverbs 29"].waitForExistence(timeout: 10), app.debugDescription)
+        // Let Today settle after launch before the first touch (see TodayTasksUITests)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private var log: String {
@@ -119,7 +121,21 @@ final class TasksTapToEditUITests: XCTestCase {
 
     func testLinkButtonOpensItsLinkAlsoWhenTappedNearIt() throws {
         let link = title("Watch Series C")
-        let f = link.frame
+        // The frame is read once the list has come to rest: title() brings the row up with a
+        // fling, and in the failing full runs the frame was read mid glide (maxY 422.3, 397.3,
+        // 475.3, against 393.0 at rest), so the tap beside the button landed elsewhere
+        var f = link.frame
+        var stillSince = Date()
+        let end = Date().addingTimeInterval(5)
+        while Date() < end, Date().timeIntervalSince(stillSince) < 0.6 {
+            Thread.sleep(forTimeInterval: 0.1)
+            if link.frame != f { f = link.frame; stillSince = Date() }
+        }
+        // A list that never came to rest is the cause, said as such (review N6)
+        guard Date().timeIntervalSince(stillSince) >= 0.6 else {
+            XCTFail("the link's row never held still for 0.6 s within 5 s (last frame \(f))")
+            return
+        }
         link.tap()
         XCTAssertEqual(log, "open https://example.invalid/series-c")
         tap(at: CGPoint(x: f.midX, y: f.maxY + 8))

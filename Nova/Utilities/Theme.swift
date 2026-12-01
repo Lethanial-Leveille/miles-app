@@ -361,6 +361,14 @@ enum Theme {
         static let pinnedMaxTextSize: DynamicTypeSize = .accessibility2
         // From here the pinned card in Talk is a label and one button into Approvals
         static let compactFrom: DynamicTypeSize = .accessibility1
+        // A Hevy card's before and after scrolls inside the card past this height (scaled with
+        // the text), so the buttons stay near
+        static let diffMaxHeight: CGFloat = 320
+        // ...and never past this share of the page's height, whatever the text size, so the page
+        // around it (and Approve and Skip) can always be swiped to
+        static let diffViewportShare: CGFloat = 0.45
+        // The listing's text: the one monospaced text in the app, because it is a diff
+        static let diffSize: CGFloat = 13
     }
 
     // MARK: Nightly review

@@ -12,6 +12,9 @@ final class TodayTasksUITests: XCTestCase {
         app.launchArguments = ["-NovaUITestTasks"]
         app.launch()
         XCTAssertTrue(app.buttons["Call the bank"].waitForExistence(timeout: 10), app.debugDescription)
+        // Today is still settling right after launch: a swipe or tap 0.2 s after the first row
+        // appeared was synthesized and lost (twice on a loaded Mac, Nov 30)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private var log: String {

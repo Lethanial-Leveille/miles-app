@@ -64,8 +64,8 @@ struct ApprovalCardView: View {
                 if showsWords { words }
             }
             .reportingText(inTalk: reportsInTalk)
-            if style == .list, let expires = approval.expiresDate, state == .idle {
-                Text("Expires \(expires.formatted(date: .omitted, time: .shortened))")
+            if style == .list, let line = ApprovalCardView.expiresLine(approval.expiresDate), state == .idle {
+                Text(line)
                     .novaCaption()
                     .foregroundStyle(Theme.textMuted)
             }
@@ -91,10 +91,22 @@ struct ApprovalCardView: View {
         RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
     }
 
+    // "Expires 3:15 PM" today, "Expires Dec 6, 3:15 PM" on a later day (a coach card lasts 7
+    // days), and nothing for a card that waits until he acts (the deload return, year 9999)
+    static func expiresLine(_ date: Date?, now: Date = .now) -> String? {
+        guard let date, date.timeIntervalSince(now) < 366 * 24 * 3600 else { return nil }
+        if Calendar.current.isDate(date, inSameDayAs: now) {
+            return "Expires \(date.formatted(date: .omitted, time: .shortened))"
+        }
+        return "Expires \(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))"
+    }
+
     // MARK: Words
 
     private var label: String {
         if pinned { return "Needs your tap" }
+        if approval.isCoachNote || approval.why != nil { return "Coach" }
+        if approval.isHevyEdit { return "Hevy" }
         if approval.isText { return "Text to \(approval.chatName ?? "a chat")" }
         if approval.isStatus { return "Session follow up" }
         if approval.isRescheduleOffer { return "Reschedule" }
@@ -103,7 +115,16 @@ struct ApprovalCardView: View {
 
     @ViewBuilder
     private var words: some View {
-        if approval.isStatus || approval.isRescheduleOffer {
+        if approval.isPiCard {
+            if pinned {
+                Text(approval.summary)
+                    .novaText(Theme.TypeSize.body, lineHeight: Theme.LineHeight.bubble)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(Theme.Decision.pinnedLines)
+            } else {
+                HevyCardWords(card: approval.card, id: approval.id)
+            }
+        } else if approval.isStatus || approval.isRescheduleOffer {
             VStack(alignment: .leading, spacing: 4) {
                 let name = approval.firstName ?? "the student"
                 Text(approval.isStatus ? "How did \(name)'s session go?" : "Want to reschedule \(name)'s session?")
@@ -205,6 +226,34 @@ struct ApprovalCardView: View {
     private var buttons: some View {
         if compact {
             PillButton("Review") { nav.openApprovals() }
+        } else if approval.isCoachNote {
+            if pinned && !approval.card.fitsPinned {
+                // OK finishes the note for good, so it is tapped only with the whole note (its why
+                // and its lines) on screen
+                PillButton("Open Approvals") { nav.openApprovals() }
+            } else {
+                // A note has nothing to change: OK is its only button (approve, which finishes it)
+                PillButton("OK") { run(.approve) }
+            }
+        } else if approval.isHevyEdit {
+            if pinned {
+                // A routine change is approved only with its whole before and after on screen
+                PillButton("Open Approvals") { nav.openApprovals() }
+            } else if !approval.options.isEmpty {
+                // The variation swap: the choice is the approval
+                VStack(spacing: Theme.Space.buttonGap) {
+                    ForEach(Array(approval.options.enumerated()), id: \.element) { index, option in
+                        PillButton(option, kind: index == 0 ? .primary : .secondary) { run(.choose(option)) }
+                    }
+                    PillButton("Skip", kind: .secondary) { run(.skip) }
+                }
+            } else {
+                PillButtonPair {
+                    PillButton("Approve") { run(.approve) }
+                } second: {
+                    PillButton("Skip", kind: .secondary) { run(.skip) }
+                }
+            }
         } else if approval.isStatus || approval.isRescheduleOffer {
             if pinned {
                 // A question needs the whole card to answer well, so it opens Approvals

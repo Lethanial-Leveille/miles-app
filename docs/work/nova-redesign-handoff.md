@@ -511,3 +511,147 @@ hardware keyboard hides the soft one), the repeat sheet and the add sheet's days
   badge cannot be tapped then; its link stays.
 - An edit left open (no Return, no cross) stays open while you scroll, as on main.
 - Not run: the real Pi, the phone. Swipes were driven by XCUITest only.
+
+## Backend screens: pause, schedules and the coach (Nov 30), built, review fixed Dec 1
+
+Owner decision Nov 30: the app side of the backend phase `feature/pause-schedules-coach` goes into the
+redesign. Branch `design/nova-d-backend` (worktree `nova-design-d-backend`), from `design/nova-d` at
+274c96d. Brief: `docs/work/nova-redesign-backend-screens.md`. `docs/TASKS_CONTRACT.md` is copied whole
+from the backend at 1808c65 (Dec 1: Hevy and coach card pushes use the `MILES_REVIEW` category, with no
+lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
+
+**Built.**
+- Today, at the end: a Paused section from the overview's `paused` list (title, "Paused until Fri Dec 4"
+  or "Paused", a 44 point Resume). Resume is `POST /pauses/{id}/resume` with an empty body and an
+  Idempotency-Key (`APIService.resumePause`, the one place). Ended: the list is read again and Undo is
+  offered ("Resumed Run B"). Through an approval: Today says "Skill A comes back through a Hevy card.
+  It's in Approvals." as news and opens Approvals on that card (`ApprovalRouter.select`, so the engine
+  refreshes it there). 404, 409 `not_paused` and 503 `hevy_unavailable`: the words with the warning
+  symbol, then the list is read again. Hidden when the list is empty or missing (older backend).
+- Task rows: "1 of 3 this week" and "From Sunday" in the badge line; `placement_note` under the title in
+  muted text, no symbol; `has_block` unchanged.
+- The steps row (track kind `metric`): no circle. A walking figure (a plain check once done) in the 44
+  point area; a tap says "This one checks itself from your Oura ring." with no request; no swipe to
+  finish. A 409 `metric` from the Pi (`APIError.metricTask`) shows the same sentence and is not retried.
+- Hevy cards (`hevy_routine_edit`) and coach notes (`coach_note`) in Approvals: label "Hevy" or
+  "Coach", the summary, "Why: ...", the notices, then the whole before and after (`CardDetail` reads
+  `detail`; `HevyCardWords` draws it), monospaced, scrolling inside the card past 320 points (scaled) or 45 percent of the page, whichever is less,
+  lines wrapping, never cut. Removed lines: "−", regular, secondary text, struck through; added: "+",
+  semibold, primary text; unchanged: muted. VoiceOver reads "Removed: ..." and "Added: ...". Approve and
+  Skip go through `ApprovalEngine`; approve and skip of a Pi card use `APIService.decideCard` (the one
+  place), which reads the row back from the answer, and the card settles to the Pi's own sentence. A
+  swap card shows its options as buttons (the choice is the approval) and Skip. A note has OK only.
+- The reminder review never takes a card (`isReviewable` is texts only); a card can be pinned.
+- YouVersion links: already `https` buttons opened with `UIApplication.open` (Safari when the app is
+  not there); now with the book glyph.
+- Old backend: every new field is optional, so a missing one hides its line, never a decode failure.
+
+**Decisions I made (the brief was silent; each the safer reading).**
+- Pinned "Needs your tap" card: a routine change shows its summary and "Open Approvals", never Approve,
+  so a Hevy edit is never approved without its whole before and after on screen (the pinned band is
+  168 points). A coach note pinned has its OK in place only when the whole note is there (no why, no
+  notices, no lines, a summary of 60 characters or less); otherwise "Open Approvals" (review S5).
+- The Pi's sentence is shown as it is: done with a tick, failed with the warning symbol, never
+  "Failed:" in front. A note's stored "ok" reads "Noted."; a skip reads "Skipped. Nothing was changed in
+  Hevy."; expired reads "Nothing was changed. That card expired."; a card approved but not yet applied
+  (status approved or claimed after a lost answer) reads "Approved. The Pi is applying it in Hevy." and
+  Earlier reads it again for the result.
+- A replaced card (backend 40891d8, a second edit in the same turn supersedes the shown card, and its
+  Approve or Skip answers 410 with nothing written): `decideCard` turns that 410 into its own error,
+  and the card says "This card was replaced by a newer one." with the warning symbol, then Approvals
+  reads the list again so the new card shows. The 410 carries the same words as a real expiry ("That
+  card expired."), so the app tells them apart by the card's own `expires_at`: before it, the card can
+  only have been replaced; after it, it says "Nothing was changed. That card expired." This is kept to
+  the Pi cards (the only kind that can be replaced, and the only kind sent through `decideCard`): a Mac
+  request's 410 is still its expiry, read back as before. The contract file did not change in 40891d8.
+- "Expires" on a card due another day names the day ("Expires Dec 7 at 9:14 PM"), and a card with no
+  expiry (the deload return, year 9999) shows none. Mac requests due today read as before.
+- The Paused section shows under every day of the strip, like the backlog. "Paused until <day>" uses
+  `paused_until`, which the contract calls the day it is back (the brief's wording kept).
+- Resume through an approval opens Approvals at once; the message stays on Today for the return.
+- 404 on resume reads "Nothing was changed. That pause is not on the Pi any more."; a 409 with no detail
+  reads "Nothing was changed. It isn't paused any more."
+- The steps sentence is news (no warning symbol), from a tap or from the Pi's 409.
+- The pinned task message now carries the accessibility value "Warning" when it is a failure (the
+  symbol itself is hidden from VoiceOver); the UI tests read it.
+- Fixtures are a new file (`Nova/Debug/FixturesBackend.swift`) hooked into `Fixtures.swift`, so the
+  existing fixtures, counts and tests are unchanged unless `-novaFixturesBackend` or `-novaFixturesHevy`
+  is passed.
+
+**Review fixes (Dec 1).** From `patches/claude-review-nova-backend-screens-2026-12-01.md` (Claude, read only):
+- B1: `MILES_REVIEW` is registered with no actions; a tap on it opens the card in Approvals
+  (`PushRouting.route`). A lock screen Approve on an old category push (`MILES_APPROVAL`) reads the
+  request first (`PushService.decide`, `PushRouting.lockScreenApprove`): a `hevy_routine_edit` or
+  `coach_note`, or a request the read could not get, is opened in Approvals with a note ("Not
+  approved yet. Open it in Nova to see the whole card before approving."), never approved. A Mac
+  request approves as before, after the read (one extra GET). "The Mac will do it now" is said only
+  for a Mac kind (`PushRouting.approvedLine`). Skip from the lock screen is unchanged. The tap
+  handling moved from the app delegate to `PushService.handle`, so the fixtures' `-novaPushRoutes
+  "button:15:approve"` runs the same path as a real button.
+- S1: the listing is capped at `min(320 scaled, 45 percent of the page's scroll view height)`
+  (measured with `onGeometryChange`, `Theme.Decision.diffViewportShare`), so at the largest text the
+  page beside it can be swiped to Approve and Skip.
+- S2: Paused is one row per pause (`PausedGroup`). The backend's group pause lists every member with
+  the same `pause_id` (`tasks_view.paused_tasks`), so it shows once as "Workouts" (all members
+  `workout` or `cardio`, the backend's only group), a track's name for a track pause, else "3 items",
+  with the items named under it ("Run B, Lift day and Easy ride") and one Resume ("Resume Workouts").
+  The toast is worded from the answer: a group's has no task, "Resumed your workouts". The header
+  count names each item once.
+- S3: the overlap is possible: `pauses.start` refuses only a second pause on the same target
+  (`find_open` matches kind, id and group), so a task can be under its own pause and its group's (or
+  its track's). The rows are keyed by pause (`pause-54`, or `task-41` with no pause id) and each task
+  appears once per pause, so the `ForEach` ids are unique; a task under two pauses shows under each,
+  with that pause's Resume.
+- S4: the swap card's choice goes through `APIService.chooseApproval(..., card: true)` (the `.card`
+  rules) from `ApprovalEngine` (`ApprovalAPI.chooseCard`), so its 410 is a replacement before
+  `expires_at` and the list is read again.
+- S5: see the pinned coach note decision above.
+- Nits fixed: N1 (with B1), N2 (`Settled.replaced` is a flag), N3 (a 410 within 2 minutes of expiry
+  reads expired), N4 (the resume answer's task is decoded leniently), N6 (the link test fails in words
+  when its row never holds still), N7 (an unchanged blank routine line at either end is kept), N8
+  (notices at the why line's size).
+- Nits left: N4's second half (a 200 with neither `task` nor `change_id` still reads as a decode
+  error; the backend always sets `change_id`). N5 (taps in the first second after Home appears are
+  lost while Home's first layout holds the main thread): a performance item for a later phase, the
+  test sleeps stay. N9 (Today calls `ApprovalRouter.select` then `openApprovals`): `open(approvalID:)`
+  would present the push sheet instead of Today's own navigation, a behavior change, so left as is.
+
+**Proof.** (Dec 1, after the review fixes; Xcode 26.4.1, simulator 47AA90F6, one derived data folder,
+result bundles deleted after reading.)
+- Debug (simulator) and Release (generic simulator, unsigned) builds succeed with no warnings beyond the
+  existing "Metadata extraction skipped" note from appintentsmetadataprocessor.
+- Release binary scanned with `strings`: 0 hits for `novaFixtures`, `novaPushRoutes`,
+  `novaFixturesGroupPause`, `BackendFixtures`, `FixtureUnlock`, `UITestHarness`, `open sesame`,
+  `button:`, Skill A, Run B, Lift L1, Lift day, Easy ride, and the short note's text.
+- Every check in `Tests/` compiled with `swiftc -swift-version 5 -default-isolation MainActor` and run,
+  16 of 16 passed: ApprovalDecode, ApprovalEngine, BarTravel, Greeting, HevyCard, LightBarState,
+  MemoryTopics, NightProgress, PushRoute, ScreenCache, TalkCaptions, TalkRules, UnlockTimeline, and
+  the three Tasks checks (TasksDayGuard, TasksEditing, TasksBackend) with the multi source command in
+  `docs/tasks-day-guard.md`. New: `PushRouteChecks.checkReviewCategory` (B1),
+  `TasksBackendChecks.checkPausedGroups` and the group resume in `checkResumeInState` (S2, S3), the
+  swap's 410 on the wire (S4), `HevyCardChecks` for the kinds list, the margin, the flag, the
+  pinned note and the blank lines.
+- New UI tests (`BackendScreensUITests`, 10, all passed alone first): the lock screen Approve on a
+  Hevy card, on a coach note and on an unreadable request opens it without a call; on a Mac request it
+  still approves; a `MILES_REVIEW` tap opens the card; Approve is reached at AX5 by swiping beside the
+  listing, which is under half the page; a group pause is one row with one Resume and the toast
+  "Resumed your workouts"; the pinned note with a why opens Approvals; the short note's OK in Chat;
+  the replaced swap card.
+- Full `NovaUITests` (92 tests, 2 screenshot tests skipped without a folder): run 1, 1 failure,
+  `BackendScreensUITests.testSwapCardIsAChoice` ("approval.status.18 never read 'Updated Routine A.':
+  missing"; the tap on "Lift L1 tempo" was synthesized after the button held still and nothing
+  happened, not even "Sending", so the tap was lost; it then passed 3 of 3 alone, cause not found,
+  not changed). Runs 2 and 3, back to back on the final build: 0 failures each (1379 s and 1353 s).
+- Screenshots retaken at normal and largest text; the ones the fixes changed are committed:
+  `approvals-hevy-edit` (largest: the listing capped, Approve on screen), `approvals-coach-note-and-swap`
+  (the notice's size) and the new `today-paused-group`.
+
+**Known limits.**
+- `schedule_note`, `schedule`, `category` and `intensity` are decoded nowhere and not shown (not in
+  the brief); `upcoming_daily` is still not shown (as before).
+- At the largest text sizes the monospaced listing wraps heavily (a set line takes two or three lines);
+  nothing is cut and it scrolls, but it is long.
+- A Hevy apply that takes longer than the request's 60 seconds is read back like any lost answer.
+- The steps row keeps its repeat badge (a metric track's days can be changed like any track's).
+- Not run: the real Pi (the backend is still under review fixes), the phone, the YouVersion app's
+  universal link (the simulator has no app; Safari opening was checked).

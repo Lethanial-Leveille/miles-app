@@ -28,9 +28,41 @@ struct NovaTask: Decodable, Identifiable, Hashable {
     // What a track row asks for today, sent back with complete so a stale row is refused
     var assignment: String? = nil
     var link: TaskLink? = nil
+    // Migrations 054 and 055 (pauses, schedules, placement). Each is absent on an older backend
+    // and then nil, so its line is simply not drawn.
+    // {"done": k, "of": n} for a per week item
+    var weekCount: WeekCount? = nil
+    // yyyy-MM-dd of the missed day a weekly item is carried from
+    var carriedFrom: String? = nil
+    // "Couldn't find a time today." Not a failure: the item stays on the list.
+    var placementNote: String? = nil
+    // Set only on a row of the overview's paused list: the day it is back (nil: no end) and the
+    // pause that Resume ends
+    var pausedUntil: String? = nil
+    var pauseId: Int? = nil
+    // "workout", "cardio", ... (migration 054). Read only to name a group pause ("Workouts").
+    var category: String? = nil
 
     var isDone: Bool { status == "done" }
     var isTrack: Bool { track != nil }
+    // The daily steps row (a metric track). It checks itself from the Oura ring: no circle, and
+    // never completed or reopened by hand.
+    var isMetric: Bool { track?.kind == "metric" }
+    // What the row says under its title for the backend's new fields, in order. Empty on an older
+    // backend.
+    var weekCountLine: String? {
+        guard let weekCount, weekCount.of > 0 else { return nil }
+        return "\(weekCount.done) of \(weekCount.of) this week"
+    }
+    var carriedFromLine: String? {
+        guard let carriedFrom, let name = TaskDate.weekday(carriedFrom) else { return nil }
+        return "From \(name)"
+    }
+    // "Paused until Fri Dec 4", or "Paused" when it has no end
+    var pausedLine: String {
+        guard let pausedUntil, !pausedUntil.isEmpty else { return "Paused" }
+        return "Paused until \(TaskDate.display(pausedUntil))"
+    }
     var isRecurring: Bool { daily }
     // What the row shows: the short title when there is one
     var displayTitle: String {
@@ -53,6 +85,9 @@ struct TasksOverview: Decodable {
     let today: String
     let days: [TaskDayGroup]
     let backlog: [NovaTask]
+    // Migration 054: every task under a running pause. Nil from an older backend, which hides
+    // the Paused section.
+    var paused: [NovaTask]? = nil
 
     func action(for task: NovaTask) -> TaskRowAction {
         TaskRowAction(taskID: task.id, day: today, kind: task.isDone ? .reopen : .complete,
@@ -104,6 +139,109 @@ struct TaskPatchResponse: Decodable {
     let task: NovaTask?
     let changeId: Int?
     let calendar: String?
+}
+
+// A per week item's count this week. n is after paused days.
+struct WeekCount: Decodable, Hashable {
+    let done: Int
+    let of: Int
+}
+
+// POST /pauses/{id}/resume: the pause ended (task is null for a group pause), or the item comes
+// back through an approval (Skill A's saved Hevy record), which Nova opens in Approvals.
+// One running pause in Today's Paused section. The overview lists every task under a pause, one
+// row per task, so a group pause ("workouts") or a track pause sends several rows with the same
+// pause_id, and a task under two pauses (its own and its group's: the backend refuses only a
+// second pause on the same target) comes once under each. Grouped here by pause, so a group shows
+// once with one Resume, and every key is unique (review S2, S3).
+struct PausedGroup: Identifiable, Equatable {
+    // "pause-52", or "task-41" for a row with no pause id (which has no Resume)
+    let id: String
+    let pauseId: Int?
+    // Each task once, in the Pi's order
+    let items: [NovaTask]
+
+    var isGroup: Bool { items.count > 1 }
+
+    // What the row is called: the item's title; for several, the track's name, "Workouts" for the
+    // workouts group, else "3 items"
+    var title: String {
+        guard isGroup, let first = items.first else { return items.first?.displayTitle ?? "" }
+        if let track = first.track, items.allSatisfy({ $0.track?.id == track.id }) { return track.name }
+        if items.allSatisfy({ Self.workoutCategories.contains($0.category ?? "") }) { return "Workouts" }
+        return "\(items.count) items"
+    }
+
+    // The items, named under a group's title ("Run B, Lift day and Easy ride")
+    var itemsLine: String? {
+        guard isGroup else { return nil }
+        let names = items.map(\.displayTitle)
+        if names.count == 2 { return "\(names[0]) and \(names[1])" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+    }
+
+    // Every row of one pause has the same day
+    var pausedLine: String { items.first?.pausedLine ?? "Paused" }
+
+    // The workouts group (backend pauses.GROUPS)
+    static let workoutCategories: Set<String> = ["workout", "cardio"]
+
+    // The toast after Resume, from the Pi's answer: a group pause answers with no task
+    // (a task or track pause answers with one). A group of one still resumed the whole group.
+    func resumedLine(answer: NovaTask?) -> String {
+        if title == "Workouts" { return "Resumed your workouts" }
+        if answer == nil, !isGroup, items.allSatisfy({ Self.workoutCategories.contains($0.category ?? "") }) {
+            return "Resumed your workouts"
+        }
+        return "Resumed \(title)"
+    }
+
+    static func groups(_ paused: [NovaTask]) -> [PausedGroup] {
+        var order: [String] = []
+        var byKey: [String: (pause: Int?, items: [NovaTask])] = [:]
+        for task in paused {
+            let key = task.pauseId.map { "pause-\($0)" } ?? "task-\(task.id)"
+            if byKey[key] == nil {
+                order.append(key)
+                byKey[key] = (task.pauseId, [])
+            }
+            // The same task twice under one pause is drawn once
+            if !(byKey[key]!.items.contains { $0.id == task.id }) { byKey[key]!.items.append(task) }
+        }
+        return order.map { PausedGroup(id: $0, pauseId: byKey[$0]!.pause, items: byKey[$0]!.items) }
+    }
+
+    // How many items are paused, each counted once
+    static func itemCount(_ paused: [NovaTask]) -> Int { Set(paused.map(\.id)).count }
+}
+
+enum PauseResume: Equatable {
+    case resumed(task: NovaTask?, changeID: Int?)
+    case throughApproval(Int)
+}
+
+struct PauseResumeResponse: Decodable {
+    var task: NovaTask? = nil
+    var changeId: Int? = nil
+    var approvalId: Int? = nil
+
+    private enum CodingKeys: String, CodingKey { case task, changeId, approvalId }
+
+    // The task is read leniently (review N4): a resume that happened must not read as a failure
+    // because the Task shape changed. Only the toast's words use it.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        task = try? c.decodeIfPresent(NovaTask.self, forKey: .task)
+        changeId = try c.decodeIfPresent(Int.self, forKey: .changeId)
+        approvalId = try c.decodeIfPresent(Int.self, forKey: .approvalId)
+    }
+
+    // An answer with neither shape is not something the app can act on
+    var outcome: PauseResume? {
+        if let approvalId { return .throughApproval(approvalId) }
+        if task != nil || changeId != nil { return .resumed(task: task, changeID: changeId) }
+        return nil
+    }
 }
 
 // DELETE /tasks/{id}
@@ -177,8 +315,9 @@ enum TaskRepeat: Equatable {
     ]
 }
 
-// A row's or a reply's link: {"url", "kind", "label"}. kind is "youtube", "apple_podcasts"
-// or "app" (ibooks://, kindle://, libby://).
+// A row's or a reply's link: {"url", "kind", "label"}. kind is "youtube", "apple_podcasts",
+// "youversion" (a bible.com chapter, which the YouVersion app opens when installed and Safari
+// otherwise) or "app" (ibooks://, kindle://, libby://). Any other kind is a web link.
 struct TaskLink: Decodable, Hashable {
     let url: String
     let kind: String
@@ -242,11 +381,26 @@ enum TaskDate {
         return formatter
     }()
 
+    private static let weekdayName: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEEE"
+        return formatter
+    }()
+
     // "2026-11-30" becomes "Mon Nov 30" in any device time zone. Anything unparseable is
     // returned as it came.
     static func display(_ day: String) -> String {
         guard let date = parser.date(from: day) else { return day }
         return shower.string(from: date)
+    }
+
+    // "2026-11-29" becomes "Sunday" in any device time zone; nil when it cannot be read
+    static func weekday(_ day: String) -> String? {
+        guard let date = parser.date(from: day) else { return nil }
+        return weekdayName.string(from: date)
     }
 
     // The yyyy-MM-dd for the calendar day a date picker shows. The picker works in the
