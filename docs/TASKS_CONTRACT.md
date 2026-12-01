@@ -234,6 +234,10 @@ The existing approvals routes carry two new kinds, made by the Pi alone and neve
 - **`coach_note`**: a text only coach card (a stall, the first week back). Its only button is OK, which is
   `POST /approvals/{id}/approve` and answers the row with `status` `done`.
 
+Both kinds are pushed with the category **`MILES_REVIEW`** (title "Hevy" or "Coach"), which has no
+lock screen buttons: a tap opens the card in Approvals, so nothing is approved without the whole card
+on screen. Other kinds keep `MILES_APPROVAL`.
+
 Each approval object gains **`detail`**: the summary line, an optional `Why: ...` line and notices, then
 for each routine the full before and after as one listing. Every line is shown; a removed line starts
 `- `, an added line `+ `, an unchanged one two spaces. Show it scrollable and monospaced. It is never longer

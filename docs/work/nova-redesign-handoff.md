@@ -517,8 +517,8 @@ hardware keyboard hides the soft one), the repeat sheet and the add sheet's days
 Owner decision Nov 30: the app side of the backend phase `feature/pause-schedules-coach` goes into the
 redesign. Branch `design/nova-d-backend` (worktree `nova-design-d-backend`), from `design/nova-d` at
 274c96d. Brief: `docs/work/nova-redesign-backend-screens.md`. `docs/TASKS_CONTRACT.md` is copied whole
-from the backend at ad5e7fe (the file last changed there at 0fee541); the backend is still being fixed
-after its review, so copy it again if it changes.
+from the backend at 1808c65 (Dec 1: Hevy and coach card pushes use the `MILES_REVIEW` category, with no
+lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
 
 **Built.**
 - Today, at the end: a Paused section from the overview's `paused` list (title, "Paused until Fri Dec 4"
