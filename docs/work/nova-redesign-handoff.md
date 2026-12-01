@@ -51,15 +51,29 @@ T9, the new UI test target, and one Codex review. Ask him before the Instruments
 
 ## Before any push of these branches
 
-`miles-app` is public. Do not push `design/nova-d` or `design/nova-d-p2` until all of this is done:
+`miles-app` is public.
 
-1. Replace the personal strings in `docs/design/mockups/` and `docs/design/NOVA_DESIGN_SPEC.md` with
-   made up ones, and use "Lethanial" for his name everywhere.
-2. Rewrite the branch history so the original strings are gone from every commit, not only the tip.
-3. Rescan every commit to be pushed (added lines, messages, file paths, branch names) for names,
-   emails, ids, tokens and addresses.
+**Done for `design/nova-d` on Dec 1 (approved by him; not pushed).**
 
-Not tonight; do it when he says.
+1. Personal strings in the mockups, the spec, the plan, the handoff, the icon steps and one compiled
+   check were replaced with made up ones: a person's name, an employer, his school, an exam time, an
+   absolute path holding his user name, and the nickname (now "Lethanial" everywhere). The check in
+   `Tests/GreetingChecks.swift` now asserts `Greeting.name == "Lethanial"`.
+2. History of `origin/main..design/nova-d` (125 commits, 5 merges, fork point c41099f) was rewritten
+   with `git filter-branch` (tree and message filters, merges kept); nothing on `origin/main` changed.
+   The old tip is kept as `backup/nova-d-pre-scrub-20261201`.
+3. Every commit in the range was rescanned (added lines, messages, file paths, branch names): no
+   old strings, emails, phone numbers, course codes, calendar ids or tokens. The only hits for the
+   user name are hunk headers quoting `README.md` context that is already on `origin/main`.
+4. The Debug build and `GreetingChecks` pass.
+
+Still holding the old strings (local only, do not push them): the backup branches and
+`design/nova-d-p1`, `-p1b`, `-p2`, `-p3`, `-p4`, `-p5`, `-p6`, `-backend` and `-today`. Delete or
+rebuild them from `design/nova-d` before any of them goes to the remote. Images were not OCR'd; the
+screenshots in `docs/design/progress/` come from the fixture UI, and `docs/design/icon/*.png` are
+renders of the icon SVGs with no text.
+
+Before a push, scan the new commits again the same way.
 
 ## Separate issue: family names on main
 
