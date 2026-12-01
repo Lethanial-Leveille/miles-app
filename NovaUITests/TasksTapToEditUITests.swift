@@ -121,7 +121,16 @@ final class TasksTapToEditUITests: XCTestCase {
 
     func testLinkButtonOpensItsLinkAlsoWhenTappedNearIt() throws {
         let link = title("Watch Series C")
-        let f = link.frame
+        // The frame is read once the list has come to rest: title() brings the row up with a
+        // fling, and in the failing full runs the frame was read mid glide (maxY 422.3, 397.3,
+        // 475.3, against 393.0 at rest), so the tap beside the button landed elsewhere
+        var f = link.frame
+        var stillSince = Date()
+        let end = Date().addingTimeInterval(5)
+        while Date() < end, Date().timeIntervalSince(stillSince) < 0.6 {
+            Thread.sleep(forTimeInterval: 0.1)
+            if link.frame != f { f = link.frame; stillSince = Date() }
+        }
         link.tap()
         XCTAssertEqual(log, "open https://example.invalid/series-c")
         tap(at: CGPoint(x: f.midX, y: f.maxY + 8))
