@@ -4,7 +4,13 @@ import LocalAuthentication
 
 @MainActor
 final class AuthManager: ObservableObject {
-    @Published private(set) var isAuthenticated = false
+    @Published private(set) var isAuthenticated = false {
+        didSet { if oldValue && !isAuthenticated { locks += 1 } }
+    }
+    // Counts the times a signed in app was locked again. Counted here, not by a view watching
+    // isAuthenticated: a session lost before the view saw the login (Home's first layout holds
+    // the main thread) would otherwise leave the old, busy lock controls in place.
+    @Published private(set) var locks = 0
     // Set with isAuthenticated when a login on the lock screen succeeded, so Home plays the
     // unlock; a launch that is already signed in shows Home at once
     @Published private(set) var unlocked = false
