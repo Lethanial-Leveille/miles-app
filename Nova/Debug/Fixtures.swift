@@ -355,6 +355,25 @@ nonisolated enum FixtureData {
         }
 
         let parts = path.split(separator: "/").map(String.init)
+        // The pause, schedules and coach backend (FixturesBackend.swift)
+        if method == "POST", parts.count == 3, parts[0] == "pauses", parts[2] == "resume", let id = Int(parts[1]) {
+            let (status, object) = BackendFixtures.resume(pause: id)
+            return json(object, status: status)
+        }
+        if parts.count >= 2, parts[0] == "approvals", let id = Int(parts[1]), BackendFixtures.handles(id) {
+            guard let (status, object) = BackendFixtures.approvalRoute(method: method, id: id,
+                                                                      action: parts.count > 2 ? parts[2] : nil,
+                                                                      body: body) else { return nil }
+            return json(object, status: status)
+        }
+        if method == "POST", parts.count == 3, parts[0] == "tasks", let id = Int(parts[1]),
+           let (status, object) = BackendFixtures.taskAction(id: id, action: parts[2]) {
+            return json(object, status: status)
+        }
+        if method == "POST", parts.count == 4, parts[0] == "tasks", parts[1] == "changes", let id = Int(parts[2]),
+           let (status, object) = BackendFixtures.undo(change: id) {
+            return json(object, status: status)
+        }
         if parts.count >= 2, parts[0] == "approvals", let id = Int(parts[1]) {
             return approvalRoute(method: method, id: id, action: parts.count > 2 ? parts[2] : nil, body: body)
         }
@@ -561,7 +580,13 @@ nonisolated enum FixtureData {
     // -novaFixturesNoApprovals: nothing waiting, so Talk has no pinned card (the Talk rule tests)
     private static func approvalList() -> [[String: Any]] {
         guard !ProcessInfo.processInfo.arguments.contains("-novaFixturesNoApprovals") else { return [] }
+        // -novaFixturesHevy: the Pi's Hevy cards instead of the Mac's requests
+        if BackendFixtures.hevyIDs != nil { return BackendFixtures.approvals() ?? [] }
+        let extra = BackendFixtures.approvals() ?? []
         lock.lock(); defer { lock.unlock() }
+        if !extra.isEmpty {
+            return approvalSeeds.filter { (approvalStatus[$0] ?? "pending") == "pending" }.map(approvalObject) + extra
+        }
         return approvalSeeds.filter { (approvalStatus[$0] ?? "pending") == "pending" }.map(approvalObject)
     }
 
@@ -874,7 +899,9 @@ nonisolated enum FixtureData {
                 taskObject(id: $0.id, title: $0.title, done: false)
             }
         }
-        return ["today": plainDay(Date()), "days": days, "backlog": backlog]
+        var overview: [String: Any] = ["today": plainDay(Date()), "days": days, "backlog": backlog]
+        if !empty { BackendFixtures.extendOverview(&overview) }
+        return overview
     }
 
     // MARK: Calendar

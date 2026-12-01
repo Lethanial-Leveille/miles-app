@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 // A task's or a reply's link. Web links open with UIApplication.open, which hands Apple
-// Podcasts and YouTube links to their apps when installed. An app link (ibooks://, kindle://,
+// Podcasts, YouTube and YouVersion (bible.com, a universal link) to their apps when installed,
+// and Safari opens them otherwise. An app link (ibooks://, kindle://,
 // libby://) is a button only when that app is installed; otherwise the label is plain text.
 struct TaskLinkButton: View {
     let link: TaskLink
@@ -17,7 +18,8 @@ struct TaskLinkButton: View {
                 TaskLinkButton.open(url)
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: link.kind == "app" ? "book" : "play.circle")
+                    // Reading opens a book glyph (an app, or a YouVersion chapter); a show plays
+                    Image(systemName: link.kind == "app" || link.kind == "youversion" ? "book" : "play.circle")
                         .fontWeight(Theme.Icon.weight)
                         .accessibilityHidden(true)
                     // One line until the accessibility sizes, where a long label wraps instead
