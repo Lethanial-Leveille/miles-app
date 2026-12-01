@@ -512,7 +512,7 @@ hardware keyboard hides the soft one), the repeat sheet and the add sheet's days
 - An edit left open (no Return, no cross) stays open while you scroll, as on main.
 - Not run: the real Pi, the phone. Swipes were driven by XCUITest only.
 
-## Backend screens: pause, schedules and the coach (Nov 30), built, awaiting review
+## Backend screens: pause, schedules and the coach (Nov 30), built, review fixed Dec 1
 
 Owner decision Nov 30: the app side of the backend phase `feature/pause-schedules-coach` goes into the
 redesign. Branch `design/nova-d-backend` (worktree `nova-design-d-backend`), from `design/nova-d` at
@@ -535,7 +535,7 @@ lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
   finish. A 409 `metric` from the Pi (`APIError.metricTask`) shows the same sentence and is not retried.
 - Hevy cards (`hevy_routine_edit`) and coach notes (`coach_note`) in Approvals: label "Hevy" or
   "Coach", the summary, "Why: ...", the notices, then the whole before and after (`CardDetail` reads
-  `detail`; `HevyCardWords` draws it), monospaced, scrolling inside the card past 320 points (scaled),
+  `detail`; `HevyCardWords` draws it), monospaced, scrolling inside the card past 320 points (scaled) or 45 percent of the page, whichever is less,
   lines wrapping, never cut. Removed lines: "−", regular, secondary text, struck through; added: "+",
   semibold, primary text; unchanged: muted. VoiceOver reads "Removed: ..." and "Added: ...". Approve and
   Skip go through `ApprovalEngine`; approve and skip of a Pi card use `APIService.decideCard` (the one
@@ -549,7 +549,8 @@ lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
 **Decisions I made (the brief was silent; each the safer reading).**
 - Pinned "Needs your tap" card: a routine change shows its summary and "Open Approvals", never Approve,
   so a Hevy edit is never approved without its whole before and after on screen (the pinned band is
-  168 points). A coach note pinned has its OK in place.
+  168 points). A coach note pinned has its OK in place only when the whole note is there (no why, no
+  notices, no lines, a summary of 60 characters or less); otherwise "Open Approvals" (review S5).
 - The Pi's sentence is shown as it is: done with a tick, failed with the warning symbol, never
   "Failed:" in front. A note's stored "ok" reads "Noted."; a skip reads "Skipped. Nothing was changed in
   Hevy."; expired reads "Nothing was changed. That card expired."; a card approved but not yet applied
@@ -576,6 +577,44 @@ lock screen buttons; first copied at ad5e7fe); copy it again if it changes.
 - Fixtures are a new file (`Nova/Debug/FixturesBackend.swift`) hooked into `Fixtures.swift`, so the
   existing fixtures, counts and tests are unchanged unless `-novaFixturesBackend` or `-novaFixturesHevy`
   is passed.
+
+**Review fixes (Dec 1).** From `patches/claude-review-nova-backend-screens-2026-12-01.md` (Claude, read only):
+- B1: `MILES_REVIEW` is registered with no actions; a tap on it opens the card in Approvals
+  (`PushRouting.route`). A lock screen Approve on an old category push (`MILES_APPROVAL`) reads the
+  request first (`PushService.decide`, `PushRouting.lockScreenApprove`): a `hevy_routine_edit` or
+  `coach_note`, or a request the read could not get, is opened in Approvals with a note ("Not
+  approved yet. Open it in Nova to see the whole card before approving."), never approved. A Mac
+  request approves as before, after the read (one extra GET). "The Mac will do it now" is said only
+  for a Mac kind (`PushRouting.approvedLine`). Skip from the lock screen is unchanged. The tap
+  handling moved from the app delegate to `PushService.handle`, so the fixtures' `-novaPushRoutes
+  "button:15:approve"` runs the same path as a real button.
+- S1: the listing is capped at `min(320 scaled, 45 percent of the page's scroll view height)`
+  (measured with `onGeometryChange`, `Theme.Decision.diffViewportShare`), so at the largest text the
+  page beside it can be swiped to Approve and Skip.
+- S2: Paused is one row per pause (`PausedGroup`). The backend's group pause lists every member with
+  the same `pause_id` (`tasks_view.paused_tasks`), so it shows once as "Workouts" (all members
+  `workout` or `cardio`, the backend's only group), a track's name for a track pause, else "3 items",
+  with the items named under it ("Run B, Lift day and Easy ride") and one Resume ("Resume Workouts").
+  The toast is worded from the answer: a group's has no task, "Resumed your workouts". The header
+  count names each item once.
+- S3: the overlap is possible: `pauses.start` refuses only a second pause on the same target
+  (`find_open` matches kind, id and group), so a task can be under its own pause and its group's (or
+  its track's). The rows are keyed by pause (`pause-54`, or `task-41` with no pause id) and each task
+  appears once per pause, so the `ForEach` ids are unique; a task under two pauses shows under each,
+  with that pause's Resume.
+- S4: the swap card's choice goes through `APIService.chooseApproval(..., card: true)` (the `.card`
+  rules) from `ApprovalEngine` (`ApprovalAPI.chooseCard`), so its 410 is a replacement before
+  `expires_at` and the list is read again.
+- S5: see the pinned coach note decision above.
+- Nits fixed: N1 (with B1), N2 (`Settled.replaced` is a flag), N3 (a 410 within 2 minutes of expiry
+  reads expired), N4 (the resume answer's task is decoded leniently), N6 (the link test fails in words
+  when its row never holds still), N7 (an unchanged blank routine line at either end is kept), N8
+  (notices at the why line's size).
+- Nits left: N4's second half (a 200 with neither `task` nor `change_id` still reads as a decode
+  error; the backend always sets `change_id`). N5 (taps in the first second after Home appears are
+  lost while Home's first layout holds the main thread): a performance item for a later phase, the
+  test sleeps stay. N9 (Today calls `ApprovalRouter.select` then `openApprovals`): `open(approvalID:)`
+  would present the push sheet instead of Today's own navigation, a behavior change, so left as is.
 
 **Proof.** PROOF_PLACEHOLDER
 
