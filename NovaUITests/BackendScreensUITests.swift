@@ -248,6 +248,10 @@ final class BackendScreensUITests: XCTestCase {
         // The simulator has no YouVersion app, so Safari opens the chapter
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10), "Safari did not open")
+        // Safari is closed again: left running, it puts a "◀ Safari" back link in Nova's status bar
+        // for every later launch, and TasksTapToEditUITests' tap beside the link button then missed
+        // (found in the full runs: it failed after this test and passed alone)
+        safari.terminate()
         app.activate()
     }
 
