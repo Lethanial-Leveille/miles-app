@@ -51,6 +51,9 @@ enum ApprovalLogic {
         enum Kind: Equatable { case approved, skipped, answered, expired, failed }
         var kind: Kind
         var line: String
+        // A Hevy card a newer one replaced: the waiting list is read again for the new card. A
+        // flag, not the words, so a wording change cannot stop the refresh (review N2).
+        var replaced = false
     }
 
     // What the phone can tell about a call that did not succeed. Neither is believed on its own:
@@ -73,16 +76,20 @@ enum ApprovalLogic {
     // back failed): before its own expiry it can only have been replaced, so it says so and the
     // list is read again for the new card; after it, it expired. Either way nothing was written,
     // and it is said with the warning symbol.
+    // The phone's clock can run behind the Pi's: within this margin of its expiry a 410 reads as
+    // expired, not replaced (review N3)
+    static let expiryMargin: TimeInterval = 120
+
     static func goneState(_ a: Approval, now: Date) -> CardState {
-        if let expires = a.expiresDate, expires <= now {
+        if let expires = a.expiresDate, expires <= now.addingTimeInterval(expiryMargin) {
             return .settled(Settled(kind: .expired, line: cardExpiredLine))
         }
-        return .settled(Settled(kind: .expired, line: cardReplacedLine))
+        return .settled(Settled(kind: .expired, line: cardReplacedLine, replaced: true))
     }
 
     // Whether a settled card should make the waiting list be read again (a replacement is waiting)
     static func isReplaced(_ state: CardState) -> Bool {
-        state.settled?.line == cardReplacedLine
+        state.settled?.replaced == true
     }
 
     // Which status codes are the Pi refusing, and which are "no real answer". 408 and 429 say

@@ -169,13 +169,15 @@ enum APIService {
     // ("Completed", "Canceled", "Yes", "No"). Full login only; the Pi refuses a second answer.
     // Returns the request as the Pi now has it: a Yes that lost to a Skip, or whose task could
     // not be added, comes back skipped or failed, not done.
+    // card: the request is a Hevy card (the variation swap), so it takes the Hevy card rules: a 410
+    // is APIError.cardGone (replaced before its expiry, or expired), as decideCard's is (review S4).
     @discardableResult
-    static func chooseApproval(id: Int, choice: String) async throws -> Approval {
+    static func chooseApproval(id: Int, choice: String, card: Bool = false) async throws -> Approval {
         var request = try await authenticatedRequest(path: "/approvals/\(id)/choose")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["choice": choice])
-        return try await perform(request)
+        return try await perform(request, rules: card ? .card : .standard)
     }
 
     // The Mac missed a job: "retry", "remind" (7 AM) or "skip". Returns the Pi's one-line answer.
