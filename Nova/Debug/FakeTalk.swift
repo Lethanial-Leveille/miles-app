@@ -141,6 +141,7 @@ struct FakeTalkProbe: View {
                     + " voice=\(session.voiceIsPlaying ? "playing" : "stopped")"
                     + " sent=\(sent.count)"
                     + " calls=\(FixtureData.approvalCalls.count)"
+                    + " cardcalls=\(BackendFixtures.calls.joined(separator: ",").replacingOccurrences(of: " ", with: ":"))"
                     + " samples=\(recorder.samples) overlaps=\(recorder.overlaps) midflight=\(recorder.midFlight)"
                     + " tripStart=\(recorder.longestStart.isEmpty ? "none" : recorder.longestStart)"
                     + " commit=\(recorder.longestCommit.isEmpty ? "none" : recorder.longestCommit)"

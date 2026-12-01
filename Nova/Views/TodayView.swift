@@ -551,6 +551,8 @@ struct TodayView: View {
             .buttonStyle(.plain)
             .todayBarCard()
             .accessibilityHint("Dismisses this message")
+            // The warning symbol is hidden from VoiceOver, so a failure says so in its value
+            .accessibilityValue(tasks.messageIsWarning ? "Warning" : "")
             .accessibilityIdentifier("today.message")
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
@@ -720,8 +722,8 @@ private struct TaskLine: View {
                 // The steps row has no circle and is never ticked by hand: its area says why
                 Button(action: onExplainMetric) { metricBox }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isDone ? "\(task.displayTitle), done" : task.displayTitle)
-                    .accessibilityHint("Checks itself from your Oura ring")
+                    .accessibilityLabel(isDone ? "Done, checked from your Oura ring" : "Checks itself from your Oura ring")
+                    .accessibilityHint("Says why there is no circle")
                     .accessibilityIdentifier("today.metric.\(task.id)")
             } else {
                 Button(action: onToggle) { circleBox }
